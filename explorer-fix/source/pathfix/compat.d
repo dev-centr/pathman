@@ -28,8 +28,12 @@ struct CompatCheckItem
 /// Structured compatibility report consumed by CLI, PlayTime, and DevCentr Helpers.
 struct CompatibilityReport
 {
+    string schemaVersion = "1.0.0";
+    string probeType = "compat";
+    string evidenceTier = "structural";
     CompatVerdict verdict = CompatVerdict.incompatible;
     string osDisplayVersion;
+    string osBuildSignature;
     uint windowsBuild = 0;
     uint windowsUbr = 0;
     string hostArch;
@@ -50,6 +54,7 @@ CompatibilityReport runCompatibilityCheck(string hookDllPath = "")
     {
         // 1. Read Windows build & DisplayVersion from Registry
         readWindowsBuildInfo(rep.osDisplayVersion, rep.windowsBuild, rep.windowsUbr);
+        rep.osBuildSignature = format("%u.%u", rep.windowsBuild, rep.windowsUbr);
         bool knownBuildRange = (rep.windowsBuild >= 19041 && rep.windowsBuild <= 26999);
         bool minimumWin10 = (rep.windowsBuild >= 19041);
         rep.checks ~= CompatCheckItem(
@@ -169,8 +174,12 @@ CompatibilityReport runCompatibilityCheck(string hookDllPath = "")
 JSONValue toJson(const ref CompatibilityReport r)
 {
     JSONValue j = JSONValue.emptyObject;
+    j["schemaVersion"] = r.schemaVersion;
+    j["probeType"] = r.probeType;
+    j["evidenceTier"] = r.evidenceTier;
     j["verdict"] = cast(string) r.verdict;
     j["osDisplayVersion"] = r.osDisplayVersion;
+    j["osBuildSignature"] = r.osBuildSignature;
     j["windowsBuild"] = cast(long) r.windowsBuild;
     j["windowsUbr"] = cast(long) r.windowsUbr;
     j["hostArch"] = r.hostArch;

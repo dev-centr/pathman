@@ -11,6 +11,7 @@ import prohelp.config : InterceptConfig;
 import pathfix;
 import pathfix.compat : compatToJson = toJson;
 import pathfix.health : statusToJson = toJson;
+import pathfix.verify : verifyToJson = toJson;
 
 private immutable string embeddedHelpSdl = import("help.sdl");
 
@@ -36,6 +37,10 @@ int main(string[] args)
             return cmdStatus(rest);
         case "compat":
             return cmdCompat(rest);
+        case "verify":
+            return cmdVerify(rest);
+        case "--verify-worker":
+            return cmdVerifyWorker(rest);
         case "apply":
             return cmdApply(rest);
         case "watch":
@@ -129,6 +134,43 @@ private int cmdCompat(string[] args)
         writefln("  [%s] %-22s  %s", c.passed ? "PASS" : (c.blocking ? "FAIL" : "WARN"), c.id, c.detail);
     }
     return rep.verdict == CompatVerdict.incompatible ? 3 : 0;
+}
+
+private int cmdVerify(string[] args)
+{
+    bool asJson = false;
+    string dllPath;
+    for (size_t i = 0; i < args.length; i++)
+    {
+        if (args[i] == "--json" || args[i] == "-json") asJson = true;
+        else if (args[i] == "--dll" && i + 1 < args.length) dllPath = args[++i];
+    }
+
+    auto rep = runBehavioralVerify(dllPath);
+    if (asJson)
+    {
+        writeln(verifyToJson(rep).toPrettyString());
+        return rep.verdict == VerifyVerdict.verified ? 0 : (rep.verdict == VerifyVerdict.incompatible ? 3 : 1);
+    }
+
+    writefln("Explorer PATH Fix Behavioral Self-Test: [%s] (tier=%s, os=%s)",
+        cast(string) rep.verdict, rep.evidenceTier, rep.osBuildSignature);
+    writefln("  Summary: %s", rep.summary);
+    foreach (c; rep.checks)
+    {
+        writefln("  [%s] %-28s  %s", c.passed ? "PASS" : (c.blocking ? "FAIL" : "WARN"), c.id, c.detail);
+    }
+    return rep.verdict == VerifyVerdict.verified ? 0 : (rep.verdict == VerifyVerdict.incompatible ? 3 : 1);
+}
+
+private int cmdVerifyWorker(string[] args)
+{
+    string dllPath;
+    for (size_t i = 0; i < args.length; i++)
+    {
+        if (args[i] == "--dll" && i + 1 < args.length) dllPath = args[++i];
+    }
+    return runVerifyWorker(dllPath);
 }
 
 private int cmdApply(string[] args)

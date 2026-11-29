@@ -12,6 +12,7 @@ command "explorer-path-fix" {
         content "explorer-path-fix <command> [options]"
 
         example "Check OS build, architecture, shell32 export, and Explorer import compatibility" "explorer-path-fix compat"
+        example "Run isolated behavioral self-test (loads hook DLL in a disposable child process)" "explorer-path-fix verify"
         example "Check live PATH health, edge-case warnings, and Explorer hook status" "explorer-path-fix status"
         example "Machine-readable JSON status for DevCentr setup and PlayTime" "explorer-path-fix status --json"
         example "Apply hook and repair running explorer.exe immediately" "explorer-path-fix apply"
@@ -29,6 +30,16 @@ command "explorer-path-fix" {
 
             dominance "high" {
                 option "--json" "Emit structured JSON compatibility report (exits 3 if incompatible)"
+                option "--dll" "Explicit path to explorer-path-fix-hook.dll"
+            }
+        }
+
+        section "verify" {
+            summary "Behavioral self-test: exercises the hook DLL in a disposable child process (zero risk to Explorer)"
+            content "explorer-path-fix verify [--json] [--dll <path>]"
+
+            dominance "high" {
+                option "--json" "Emit structured JSON behavioral verification report"
                 option "--dll" "Explicit path to explorer-path-fix-hook.dll"
             }
         }
