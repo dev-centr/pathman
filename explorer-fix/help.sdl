@@ -11,6 +11,7 @@ command "explorer-path-fix" {
         inline true
         content "explorer-path-fix <command> [options]"
 
+        example "Check OS build, architecture, shell32 export, and Explorer import compatibility" "explorer-path-fix compat"
         example "Check live PATH health, edge-case warnings, and Explorer hook status" "explorer-path-fix status"
         example "Machine-readable JSON status for DevCentr setup and PlayTime" "explorer-path-fix status --json"
         example "Apply hook and repair running explorer.exe immediately" "explorer-path-fix apply"
@@ -21,6 +22,16 @@ command "explorer-path-fix" {
     section "commands" {
         summary "Subcommands"
         inline true
+
+        section "compat" {
+            summary "Pre-flight compatibility check (Windows build, arch match, shell32 export, explorerframe/explorer IAT)"
+            content "explorer-path-fix compat [--json] [--dll <path>]"
+
+            dominance "high" {
+                option "--json" "Emit structured JSON compatibility report (exits 3 if incompatible)"
+                option "--dll" "Explicit path to explorer-path-fix-hook.dll"
+            }
+        }
 
         section "status" {
             summary "Inspect Registry PATH lengths, dropped entries, breaking edge cases, and active Explorer hook state"

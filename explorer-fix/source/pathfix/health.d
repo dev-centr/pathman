@@ -9,6 +9,8 @@ import std.json : JSONValue;
 import std.process : environment;
 import std.string : strip, toLower;
 
+import pathfix.compat : CompatibilityReport, CompatVerdict, runCompatibilityCheck, compatToJson = toJson;
+
 /// Edge-case warning raised by live system PATH inspection.
 struct EdgeCaseWarning
 {
@@ -47,6 +49,7 @@ struct PathFixStatus
     bool hookActive = false;
     bool logonTaskInstalled = false;
     SetupState setupState = SetupState.notInstalled;
+    CompatibilityReport compatibility;
     EdgeCaseWarning[] warnings;
 }
 
@@ -149,6 +152,7 @@ JSONValue toJson(const ref PathFixStatus s)
     j["hookActive"] = s.hookActive;
     j["logonTaskInstalled"] = s.logonTaskInstalled;
     j["setupState"] = cast(string) s.setupState;
+    j["compatibility"] = compatToJson(s.compatibility);
 
     JSONValue[] warns;
     foreach (w; s.warnings)
@@ -225,6 +229,7 @@ PathFixStatus collectLiveStatus(string explicitDllPath = "")
         st.explorerPid = findExplorerTrayPid();
         st.hookActive = st.explorerPid != 0 && isHookActiveForPid(st.explorerPid);
         st.logonTaskInstalled = isLogonTaskInstalled();
+        st.compatibility = runCompatibilityCheck(explicitDllPath);
 
         if (st.hookActive)
             st.setupState = SetupState.active;

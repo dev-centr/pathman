@@ -20,13 +20,19 @@ winget install --id DevCentr.ExplorerPathFix --exact --accept-package-agreements
 ```
 :::
 
-::: step [id="register-user" when-answer="install-scope=user-logon" when="install-winget"]
+::: step [id="compat-check" when="install-winget"]
+```powershell
+explorer-path-fix compat
+```
+:::
+
+::: step [id="register-user" when-answer="install-scope=user-logon" when="compat-check"]
 ```powershell
 explorer-path-fix install --apply
 ```
 :::
 
-::: step [id="register-machine" when-answer="install-scope=machine-elevated" when="install-winget" confirm=true]
+::: step [id="register-machine" when-answer="install-scope=machine-elevated" when="compat-check" confirm=true]
 ```powershell
 Start-Process -FilePath "explorer-path-fix" -ArgumentList "install","--machine","--apply" -Verb RunAs -Wait
 ```

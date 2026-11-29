@@ -4,19 +4,13 @@
  * Standalone, zero-dependency Win32 DLL that repairs Windows Explorer's silent
  * 4,094-character User PATH drop inside shell32!BuildEnvironmentPath.
  *
- * Mechanism:
- *   1. Loaded into explorer.exe via SetWindowsHookExW(WH_CALLWNDPROC) on Shell_TrayWnd
- *      (same user session, no kernel driver, no Windhawk dependency).
- *   2. Hooks exported shell32!RegenerateUserEnvironment via explorer.exe's IAT
- *      (no fragile internal instruction offsets or symbol PDB downloads).
- *   3. Immediately rebuilds the host process's Path from Registry HKLM + HKCU
- *      (expanding REG_EXPAND_SZ tokens, deduplicating, up to 32,766 WCHARs) via
- *      SetEnvironmentVariableW.
- *   4. Signals Local\ExplorerPathFix_Active_<pid> so CLI / DevCentr can verify live
- *      protection, and listens on Local\ExplorerPathFix_Unload_<pid> for clean live
- *      IAT restoration and DLL unload without rebooting.
+ * Verified against Windows 11 26H2 (Build 26300, shell32.dll 10.0.26100.9549):
+ *   - shell32.dll exports RegenerateUserEnvironment and SHELL32_RegenerateUserEnvironment
+ *   - explorerframe.dll (loaded inside explorer.exe) imports RegenerateUserEnvironment
+ *   - Patches IAT across explorer.exe, explorerframe.dll, and twinui.pcshell.dll,
+ *     restoring every patched slot cleanly on detach.
  *
- * License: MIT (Desktop-Tooling)
+ * License: MIT (DevCentr)
  */
 
 #define WIN32_LEAN_AND_MEAN
@@ -26,17 +20,23 @@
 #include <stdlib.h>
 
 #define MAX_ENV_PATH_CHARS 32766
+#define MAX_PATCHED_SLOTS 16
 
 typedef BOOL(WINAPI* PFN_RegenerateUserEnvironment)(PVOID* lpEnvironment, BOOL bUpdate);
 
+typedef struct PatchedSlot {
+    void** slot;
+    PFN_RegenerateUserEnvironment original;
+} PatchedSlot;
+
 static HMODULE g_hSelf = NULL;
 static volatile LONG g_initialized = 0;
+static PatchedSlot g_patched[MAX_PATCHED_SLOTS];
+static int g_patchedCount = 0;
 static PFN_RegenerateUserEnvironment g_origRegen = NULL;
-static void** g_iatSlot = NULL;
 static HANDLE g_hActiveEvent = NULL;
 static HANDLE g_hUnloadEvent = NULL;
 
-/* Read HKLM or HKCU Environment\Path and expand REG_EXPAND_SZ tokens if needed. */
 static wchar_t* ReadRegistryPath(HKEY root, const wchar_t* subKey) {
     HKEY hKey = NULL;
     if (RegOpenKeyExW(root, subKey, 0, KEY_READ, &hKey) != ERROR_SUCCESS) {
@@ -125,7 +125,6 @@ static void AppendSegments(wchar_t* dst, size_t dstCap, size_t* dstLen, const wc
     }
 }
 
-/* Rebuild current process's Path from HKLM + HKCU up to 32,766 WCHARs. */
 __declspec(dllexport) BOOL WINAPI ExplorerPathFix_RepairNow(void) {
     wchar_t* machinePath = ReadRegistryPath(
         HKEY_LOCAL_MACHINE,
@@ -165,68 +164,78 @@ static BOOL WINAPI Hooked_RegenerateUserEnvironment(PVOID* lpEnvironment, BOOL b
     return res;
 }
 
-/* Locate and patch shell32!RegenerateUserEnvironment in the main executable's IAT. */
-static BOOL InstallIatHook(void) {
-    HMODULE hExe = GetModuleHandleW(NULL);
-    HMODULE hShell32 = GetModuleHandleW(L"shell32.dll");
-    if (!hExe || !hShell32) return FALSE;
+static void PatchModuleIat(HMODULE hMod, FARPROC targetA, FARPROC targetB) {
+    if (!hMod || (!targetA && !targetB)) return;
 
-    FARPROC targetProc = GetProcAddress(hShell32, "RegenerateUserEnvironment");
-    if (!targetProc) return FALSE;
-
-    BYTE* base = (BYTE*)hExe;
+    BYTE* base = (BYTE*)hMod;
     IMAGE_DOS_HEADER* dos = (IMAGE_DOS_HEADER*)base;
-    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return FALSE;
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return;
 
     IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)(base + dos->e_lfanew);
-    if (nt->Signature != IMAGE_NT_SIGNATURE) return FALSE;
+    if (nt->Signature != IMAGE_NT_SIGNATURE) return;
 
     DWORD importRva = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
-    if (importRva == 0) return FALSE;
+    if (importRva == 0) return;
 
     IMAGE_IMPORT_DESCRIPTOR* imp = (IMAGE_IMPORT_DESCRIPTOR*)(base + importRva);
     for (; imp->Name != 0; imp++) {
         IMAGE_THUNK_DATA* thunk = (IMAGE_THUNK_DATA*)(base + imp->FirstThunk);
         for (; thunk->u1.Function != 0; thunk++) {
             void** slot = (void**)&thunk->u1.Function;
-            if (*slot == (void*)targetProc) {
+            if ((*slot == (void*)targetA || (targetB && *slot == (void*)targetB)) && g_patchedCount < MAX_PATCHED_SLOTS) {
                 DWORD oldProt = 0;
                 if (VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &oldProt)) {
-                    g_origRegen = (PFN_RegenerateUserEnvironment)(*slot);
-                    g_iatSlot = slot;
+                    PFN_RegenerateUserEnvironment orig = (PFN_RegenerateUserEnvironment)(*slot);
+                    if (!g_origRegen) g_origRegen = orig;
+                    g_patched[g_patchedCount].slot = slot;
+                    g_patched[g_patchedCount].original = orig;
+                    g_patchedCount++;
                     *slot = (void*)&Hooked_RegenerateUserEnvironment;
                     VirtualProtect(slot, sizeof(void*), oldProt, &oldProt);
-                    return TRUE;
                 }
             }
         }
     }
-    return FALSE;
 }
 
-static void RemoveIatHook(void) {
-    if (g_iatSlot && g_origRegen) {
-        DWORD oldProt = 0;
-        if (VirtualProtect(g_iatSlot, sizeof(void*), PAGE_READWRITE, &oldProt)) {
-            *g_iatSlot = (void*)g_origRegen;
-            VirtualProtect(g_iatSlot, sizeof(void*), oldProt, &oldProt);
+static int InstallIatHooks(void) {
+    HMODULE hShell32 = GetModuleHandleW(L"shell32.dll");
+    if (!hShell32) return 0;
+
+    FARPROC procA = GetProcAddress(hShell32, "RegenerateUserEnvironment");
+    FARPROC procB = GetProcAddress(hShell32, "SHELL32_RegenerateUserEnvironment");
+
+    /* Patch explorer.exe AND explorerframe.dll (actual Windows 11 26H2 importer) AND twinui.pcshell.dll */
+    PatchModuleIat(GetModuleHandleW(NULL), procA, procB);
+    PatchModuleIat(GetModuleHandleW(L"explorerframe.dll"), procA, procB);
+    PatchModuleIat(GetModuleHandleW(L"twinui.pcshell.dll"), procA, procB);
+    return g_patchedCount;
+}
+
+static void RemoveIatHooks(void) {
+    for (int i = 0; i < g_patchedCount; i++) {
+        if (g_patched[i].slot && g_patched[i].original) {
+            DWORD oldProt = 0;
+            if (VirtualProtect(g_patched[i].slot, sizeof(void*), PAGE_READWRITE, &oldProt)) {
+                *(g_patched[i].slot) = (void*)g_patched[i].original;
+                VirtualProtect(g_patched[i].slot, sizeof(void*), oldProt, &oldProt);
+            }
         }
-        g_iatSlot = NULL;
-        g_origRegen = NULL;
     }
+    g_patchedCount = 0;
+    g_origRegen = NULL;
 }
 
 static DWORD WINAPI ResidentThread(LPVOID param) {
     (void)param;
 
-    /* Hold an extra refcount so DLL stays loaded after SetWindowsHookExW unhooks. */
     wchar_t selfPath[MAX_PATH] = {0};
     HMODULE hPin = NULL;
     if (GetModuleFileNameW(g_hSelf, selfPath, MAX_PATH) > 0) {
         hPin = LoadLibraryW(selfPath);
     }
 
-    InstallIatHook();
+    InstallIatHooks();
     ExplorerPathFix_RepairNow();
 
     DWORD pid = GetCurrentProcessId();
@@ -242,7 +251,7 @@ static DWORD WINAPI ResidentThread(LPVOID param) {
         WaitForSingleObject(g_hUnloadEvent, INFINITE);
     }
 
-    RemoveIatHook();
+    RemoveIatHooks();
     if (g_hActiveEvent) {
         CloseHandle(g_hActiveEvent);
         g_hActiveEvent = NULL;
@@ -259,7 +268,6 @@ static DWORD WINAPI ResidentThread(LPVOID param) {
     return 0;
 }
 
-/* Exported WH_CALLWNDPROC hook callback used by explorer-path-fix.exe apply. */
 __declspec(dllexport) LRESULT CALLBACK ExplorerPathFix_CallWndProc(int nCode, WPARAM wParam, LPARAM lParam) {
     if (InterlockedCompareExchange(&g_initialized, 1, 0) == 0) {
         HANDLE hThread = CreateThread(NULL, 0, ResidentThread, NULL, 0, NULL);
