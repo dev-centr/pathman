@@ -1,0 +1,59 @@
+name: Release Separate Pathman & Explorer-PATH-Fix Assets
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dlang-community/setup-dlang@v1
+        with:
+          compiler: ldc-latest
+
+      - name: Build pure Pathman CLI (zero hook DLL)
+        shell: pwsh
+        run: |
+          dub build -c pathman --compiler=ldc2 --build=release
+          dub build -c path --compiler=ldc2 --build=release
+
+      - name: Build standalone Explorer PATH Fix (DLL + CLI) & run disposable host test
+        shell: pwsh
+        run: |
+          .\explorer-fix\native\build.ps1
+          .\explorer-fix\bin\test_host.exe .\explorer-fix\bin\explorer-path-fix-hook.dll
+          dub test :explorer-fix --compiler=ldc2
+          dub build :explorer-fix --compiler=ldc2 --build=release
+
+      - name: Package TWO isolated release ZIPs (keeps AV/SmartScreen blast radius separate)
+        shell: pwsh
+        run: |
+          $ver = "${{ github.ref_name }}".TrimStart("v")
+          if (-not $ver) { $ver = "dev" }
+          New-Item -ItemType Directory -Force -Path dist/pathman, dist/explorer-path-fix | Out-Null
+
+          # Package 1: DevCentr.Pathman (pure Registry CLI — no Explorer hook DLL)
+          Copy-Item pathman.exe, path.exe, profiles.sdl, LICENSE dist/pathman/
+          Compress-Archive -Path dist/pathman/* -DestinationPath "dist/pathman-$ver-windows-x64.zip" -Force
+
+          # Package 2: DevCentr.ExplorerPathFix (minimal 2-file standalone Explorer hook)
+          Copy-Item explorer-fix/bin/explorer-path-fix.exe, explorer-fix/bin/explorer-path-fix-hook.dll, LICENSE dist/explorer-path-fix/
+          Compress-Archive -Path dist/explorer-path-fix/* -DestinationPath "dist/explorer-path-fix-$ver-windows-x64.zip" -Force
+
+          Get-FileHash dist/*.zip -Algorithm SHA256 | Format-Table -AutoSize
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          files: |
+            dist/pathman-*-windows-x64.zip
+            dist/explorer-path-fix-*-windows-x64.zip

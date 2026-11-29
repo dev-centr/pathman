@@ -1,0 +1,41 @@
+= Setup & Requirements
+:description: How to build and develop Pathman.
+
+== Prerequisites
+
+To build Pathman from source, you need:
+
+1. **D-lang Environment**:
+   * **LDC** (LLVM D Compiler) recommended.
+   * **DUB** (D Build Tool), included with LDC.
+2. **Qt 6 Framework** (for the optional GUI):
+   * Install via the Qt Online Installer.
+   * Set the `QTDIR` environment variable to your Qt installation (e.g., `C:\Qt\6.4.2\msvc2019_64`).
+   * Ensure `CMake` and a compatible C++ compiler (MSVC 2019/2022) are in your PATH.
+
+== Building the CLI
+
+The CLI is the core component and can be built without Qt:
+
+[source,bash]
+----
+dub build --config=pathman
+dub build --config=path
+----
+
+This produces `pathman.exe` and `path.exe` in the root directory.
+
+== Building the GUI
+
+To build the Qt GUI:
+
+[source,bash]
+----
+dub build pathman:gui
+----
+
+Ensure `QTDIR` is pointing to a matching Qt 6 installation as described above.
+
+== Development Setup (CLI only)
+
+If you only wish to develop the core logic, you can safely ignore `dqt` by using the standard `dub build` command which focuses on the base package.

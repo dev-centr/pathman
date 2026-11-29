@@ -1,0 +1,32 @@
+name "pathman"
+description "Windows PATH management CLI, GUI, live health diagnostics, and standalone Explorer PATH un-truncator"
+authors "DevCentr"
+license "MIT"
+dependency "sdlang-d" version="~>0.10.6"
+
+targetType "executable"
+targetName "pathman"
+excludedSourceFiles "source/gui_main.d"
+
+subPackage "./explorer-fix"
+
+subPackage {
+    name "gui"
+    targetType "executable"
+    targetName "pathman-gui"
+    mainSourceFile "source/gui_main.d"
+    excludedSourceFiles "source/app.d"
+    dependency "pathman" path="."
+    dependency "sdlang-d" version="~>0.10.6"
+    dependency "dqt" version="~>6.4.2"
+}
+
+configuration "pathman" {
+    targetType "executable"
+    targetName "pathman"
+}
+
+configuration "path" {
+    targetType "executable"
+    targetName "path"
+}

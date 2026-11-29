@@ -1,0 +1,15 @@
+{
+	"fileVersion": 1,
+	"versions": {
+		"assertions": {"path":"../devcentr/unit-threaded/subpackages/assertions"},
+		"dqt": "6.4.2",
+		"dxml": "0.4.5",
+		"exception": {"path":"../devcentr/unit-threaded/subpackages/exception"},
+		"from": {"path":"../devcentr/unit-threaded/subpackages/from"},
+		"runner": {"path":"../devcentr/unit-threaded/subpackages/runner"},
+		"sdlang-d": "0.10.6",
+		"sdlite": "1.3.4",
+		"taggedalgebraic": "1.0.1",
+		"unit-threaded": "0.7.55"
+	}
+}

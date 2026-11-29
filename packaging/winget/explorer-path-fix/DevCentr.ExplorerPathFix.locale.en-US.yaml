@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: DevCentr.ExplorerPathFix
+PackageVersion: 0.1.0
+PackageLocale: en-US
+Publisher: DevCentr
+PublisherUrl: https://devcentr.org/
+PublisherSupportUrl: https://github.com/dev-centr/pathman/issues
+PackageName: Explorer PATH Fix
+PackageUrl: https://github.com/dev-centr/pathman
+License: MIT
+LicenseUrl: https://github.com/dev-centr/pathman/blob/main/LICENSE
+ShortDescription: Standalone Windows Explorer PATH un-truncator bypassing the 4,094-char shell32 User PATH drop.
+Description: >-
+  Separate release package from dev-centr/pathman containing only the minimal
+  explorer-path-fix CLI and pure-Win32 hook DLL wrapping exported
+  shell32!RegenerateUserEnvironment inside explorer.exe (zero Windhawk dependency).
+Tags:
+  - windows
+  - explorer
+  - path
+  - shell32
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

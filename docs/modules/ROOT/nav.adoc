@@ -1,0 +1,4 @@
+* xref:index.adoc[Introduction]
+* xref:usage.adoc[Usage Guide]
+* xref:manifesto.adoc[The Manifesto]
+* xref:setup.adoc[Setup & Requirements]

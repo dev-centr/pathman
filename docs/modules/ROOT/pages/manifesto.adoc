@@ -1,0 +1,31 @@
+= The Newline-Separated PATH Manifesto
+:description: A proposal for modernizing the most important environment variable.
+
+== The Problem: Semicolons are Legacy Debt
+
+For decades, the Windows `PATH` variable has been a single, monolithic string of semicolon-separated directory paths. In a world of simple paths like `C:\DOS`, this was acceptable. Today, with paths like `C:\Users\Name\AppData\Local\Programs\Python\Python39\Scripts`, the variable has become an illegible, unmanageable mess.
+
+1. **Illegibility**: Determining the priority of a command requires parsing a 2000-character string by hand.
+2. **Fragility**: One missing semicolon or an double-quote error can break the entire system's ability to find executables.
+3. **Redundancy**: Modern filesystems and protocols have standard separators for better reasons; we've just stuck with `;` because "it's always been that way."
+
+== The Proposal: Newlines by Default
+
+We propose that the `PATH` variable (and all path-like list variables) should transition to **newline-separated** values.
+
+* **Human Readable**: A simple `echo $PATH` (or `set path` in CMD) would immediately show an ordered list.
+* **Diff-Friendly**: Configuration changes become clear line additions/deletions.
+* **Modern Standard**: It signals a clear departure from the legacy "hacks" of the 90s.
+
+== Bridging the Gap: Pathman & The Shim
+
+We recognize that legacy applications expect the old format. **Pathman** addresses this in two ways:
+
+1. **The CLI API**: Applications and users interact with `pathman` to manage the variable logically, regardless of the underlying storage format.
+2. **The Global Bridge**: We provide a tiny, high-performance C-based shim (using techniques like AppInit_DLLs or detours-style hooking) that intercepts environment variable requests (`GetEnvironmentVariableW`) and transparently translates the newline format back to semicolons for legacy processes.
+
+== Why Now?
+
+Microsoft has modernizing Windows with projects like PowerToys and the Terminal. The `PATH` variable is the "spine" of the developer experience. It's time it reflected the same level of modern rigor.
+
+When a developer sees their PATH listed vertically, they'll know: *Something's finally changed for the better.*

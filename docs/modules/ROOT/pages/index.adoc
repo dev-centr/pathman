@@ -1,0 +1,15 @@
+= Pathman: The Modern Path Manager
+:description: A tool for developers who are tired of ';' mess.
+
+**Pathman** is an API-style CLI and optional GUI designed to modernize how you manage the Windows `PATH` environment variable.
+
+== Key Features
+
+* **Global Priority Mapping**: See every path entry across User and System scopes in a single, ordered list.
+* **Smart Reordering**: Move entries up or down and let Pathman handle the registry scope transitions automatically.
+* **Integrated Querying**: `path -- <command>` replaces `where.exe` with better priority awareness and shell-specific hints.
+* **The Manifesto**: We advocate for a newline-separated standard to replace legacy semicolon delimiter fragility.
+
+== Getting Started
+
+Check out the xref:setup.adoc[Setup Guide] to install dependencies and build the tool, then head over to the xref:usage.adoc[Usage Guide] to start managing your path like a professional.

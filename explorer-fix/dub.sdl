@@ -1,0 +1,12 @@
+name "explorer-fix"
+description "Standalone Windows Explorer PATH un-truncator bypassing shell32!BuildEnvironmentPath 4,094-char drop"
+authors "DevCentr"
+license "MIT"
+
+stringImportPaths "."
+targetType "executable"
+targetName "explorer-path-fix"
+targetPath "bin"
+sourcePaths "source"
+
+dependency "prohelp" version="~>0.2.5"

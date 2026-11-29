@@ -1,0 +1,43 @@
+---
+title "Install & Enable Explorer PATH Fix (Windows)"
+---
+
+= Explorer PATH Fix (Windows Machine Setup)
+
+Resumable, retryable PlayTime playbook for installing the standalone
+`DevCentr.ExplorerPathFix` release asset from `dev-centr/pathman` via WinGet
+(no Windhawk dependency, isolated from the main `DevCentr.Pathman` CLI/GUI
+package to keep AV/SmartScreen blast radius separate).
+
+::: playbook [id="install-explorer-path-fix" shell="pwsh"]
+
+::: choose [id="install-scope" prompt="How should Explorer PATH Fix be registered?" options="user-logon,machine-elevated,status-only"]
+:::
+
+::: step [id="install-winget" when-answer="install-scope!=status-only" confirm=true]
+```powershell
+winget install --id DevCentr.ExplorerPathFix --exact --accept-package-agreements --accept-source-agreements
+```
+:::
+
+::: step [id="register-user" when-answer="install-scope=user-logon" when="install-winget"]
+```powershell
+explorer-path-fix install --apply
+```
+:::
+
+::: step [id="register-machine" when-answer="install-scope=machine-elevated" when="install-winget" confirm=true]
+```powershell
+Start-Process -FilePath "explorer-path-fix" -ArgumentList "install","--machine","--apply" -Verb RunAs -Wait
+```
+:::
+
+::: step [id="verify"]
+```powershell
+explorer-path-fix status --json
+Write-Host ""
+Write-Host "Ongoing status & live auditing: open DevCentr -> Helpers -> Explorer PATH Fix (or run `pathman status`)"
+```
+:::
+
+:::

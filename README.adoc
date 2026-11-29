@@ -1,0 +1,44 @@
+= Pathman
+:description: Windows PATH management CLI/GUI, live truncation diagnostics, and standalone Explorer PATH un-truncator.
+
+**Pathman** (`dev-centr/pathman`) is the unified home for Windows `PATH` tooling — replacing `setx` (1,024-char truncation) and `where` with a safe Registry API, live truncation diagnostics, and an optional standalone Explorer `shell32!RegenerateUserEnvironment` fix.
+
+== Separate Release Packages (Isolated AV / SmartScreen Profile)
+
+Although both tools live in one repository and share the same live status JSON contract (powering both `pathman status` and **DevCentr -> Helpers**), CI publishes **two completely separate release ZIPs and WinGet packages**:
+
+1. **`DevCentr.Pathman`** (`pathman.exe`, `path.exe`, optional `pathman-gui`) — pure Registry `PATH` viewer/editor and read-only health diagnostics (`pathman status [--json]`). **Zero DLL injection.**
+2. **`DevCentr.ExplorerPathFix`** (`explorer-fix/`: `explorer-path-fix.exe` + `explorer-path-fix-hook.dll`) — tiny 2-file standalone Explorer un-truncator bypassing Windows 11's 4,094-character `shell32!BuildEnvironmentPath` User `PATH` drop (zero Windhawk dependency).
+
+See link:https://docs.devcentr.org/general-knowledge/reference/windows-path-truncation/[Windows PATH truncation] for the full OS limits table and workaround matrix, and link:https://docs.opensh.org/open-shell-org/standard-cli-shims/[OpenShellOrg CLI Shims (`SH-n`)] for the long-term O(1) `PATH` shim standard.
+
+== Quick Start
+
+[source,powershell]
+----
+# Inspect live PATH health, headroom to 4,094 chars, and Explorer hook status
+pathman status
+pathman status --json
+
+# View, add, reorder, or resolve commands on PATH
+pathman view
+path -- node
+----
+
+== Build & Verify
+
+[source,powershell]
+----
+# Core Pathman CLI
+dub build -c pathman --compiler=ldc2 --build=release
+
+# Standalone Explorer PATH Fix (MSVC DLL + safe disposable host test + LDC2 CLI)
+.\explorer-fix\native\build.ps1
+.\explorer-fix\bin\test_host.exe .\explorer-fix\bin\explorer-path-fix-hook.dll
+dub test :explorer-fix --compiler=ldc2
+dub build :explorer-fix --compiler=ldc2 --build=release
+----
+
+== License
+
+MIT

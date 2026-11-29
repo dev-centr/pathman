@@ -1,0 +1,137 @@
+module app;
+
+import std.algorithm : startsWith;
+import std.format : format;
+import std.stdio : writeln, writefln, stderr;
+import std.string : strip, toLower;
+
+import prohelp.intercept : intercept;
+import prohelp.config : InterceptConfig;
+
+import pathfix;
+
+private immutable string embeddedHelpSdl = import("help.sdl");
+
+int main(string[] args)
+{
+    auto helpCfg = InterceptConfig.fromContent(embeddedHelpSdl, "help.sdl");
+    if (args.length < 2)
+    {
+        intercept([args[0], "?"], helpCfg);
+        return 0;
+    }
+    if (intercept(args, helpCfg))
+        return 0;
+
+    string cmd = args[1].strip().toLower();
+    string[] rest = args.length > 2 ? args[2 .. $] : [];
+
+    try
+    {
+        switch (cmd)
+        {
+        case "status":
+            return cmdStatus(rest);
+        case "apply":
+            return cmdApply(rest);
+        case "watch":
+            return cmdWatch(rest);
+        case "install":
+            return cmdInstall(rest);
+        case "uninstall":
+            writeln(uninstallLogonTask());
+            return 0;
+        case "remove-hook":
+            writeln(removeHookFromRunningExplorer());
+            return 0;
+        default:
+            stderr.writefln("Unknown command '%s'. Run `explorer-path-fix ?` for usage.", cmd);
+            return 2;
+        }
+    }
+    catch (Exception e)
+    {
+        stderr.writefln("explorer-path-fix error: %s", e.msg);
+        return 1;
+    }
+}
+
+private int cmdStatus(string[] args)
+{
+    bool asJson = false;
+    string dllPath;
+    for (size_t i = 0; i < args.length; i++)
+    {
+        if (args[i] == "--json" || args[i] == "-json") asJson = true;
+        else if (args[i] == "--dll" && i + 1 < args.length) dllPath = args[++i];
+    }
+
+    auto st = collectLiveStatus(dllPath);
+    if (asJson)
+    {
+        writeln(toJson(st).toPrettyString());
+        return 0;
+    }
+
+    writefln("Explorer PATH Fix Status (%s)", st.platform);
+    writefln("  Setup State   : %s", cast(string) st.setupState);
+    writefln("  Explorer PID  : %u | Hook Active: %s | Logon Task: %s",
+        st.explorerPid, st.hookActive ? "YES" : "NO", st.logonTaskInstalled ? "installed" : "not installed");
+    writefln("  Hook DLL      : %s", st.hookDllPresent ? st.hookDllPath : "MISSING");
+    writefln("  Registry PATH : Machine %d + User %d = %d chars (Process: %d chars)",
+        st.machineLength, st.userLength, st.combinedRegistryLength, st.processLength);
+    writefln("  Health Counts : %d dropped User entries | %d duplicates | %d missing dirs",
+        st.droppedUserEntries, st.duplicateCount, st.missingDirCount);
+
+    if (st.warnings.length > 0)
+    {
+        writeln("\nWarnings & Edge Cases:");
+        foreach (w; st.warnings)
+        {
+            writefln("  [%s] %s (%s)", w.severity, w.title, w.code);
+            writefln("      %s", w.detail);
+            writefln("      Action: %s", w.action);
+        }
+    }
+    else
+    {
+        writeln("\nNo PATH truncation edge cases detected.");
+    }
+    return 0;
+}
+
+private int cmdApply(string[] args)
+{
+    string dllPath;
+    for (size_t i = 0; i < args.length; i++)
+    {
+        if (args[i] == "--dll" && i + 1 < args.length) dllPath = args[++i];
+    }
+    writeln(applyToRunningExplorer(dllPath));
+    return 0;
+}
+
+private int cmdWatch(string[] args)
+{
+    string dllPath;
+    for (size_t i = 0; i < args.length; i++)
+    {
+        if (args[i] == "--dll" && i + 1 < args.length) dllPath = args[++i];
+    }
+    return runTaskbarWatcher(dllPath);
+}
+
+private int cmdInstall(string[] args)
+{
+    bool machine = false;
+    bool applyNow = false;
+    string dllPath;
+    for (size_t i = 0; i < args.length; i++)
+    {
+        if (args[i] == "--machine") machine = true;
+        else if (args[i] == "--apply") applyNow = true;
+        else if (args[i] == "--dll" && i + 1 < args.length) dllPath = args[++i];
+    }
+    writeln(installLogonTask(machine, applyNow, dllPath));
+    return 0;
+}

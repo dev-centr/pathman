@@ -1,0 +1,68 @@
+command "explorer-path-fix" {
+    title "Explorer PATH Fix"
+    summary "Standalone Windows Explorer PATH un-truncator (bypasses shell32 4,094-char User PATH drop)"
+    description "Detects Windows PATH truncation edge cases, hooks exported shell32!RegenerateUserEnvironment inside explorer.exe without requiring Windhawk, repairs Explorer's process PATH up to 32,767 characters, and reports resumable machine-setup status for DevCentr and PlayTime."
+    homepage "https://github.com/dev-centr/pathman"
+    docs "https://docs.devcentr.org/general-knowledge/reference/windows-path-truncation/"
+    issues "https://github.com/dev-centr/pathman/issues"
+
+    section "start" {
+        summary "Common commands to run first"
+        inline true
+        content "explorer-path-fix <command> [options]"
+
+        example "Check live PATH health, edge-case warnings, and Explorer hook status" "explorer-path-fix status"
+        example "Machine-readable JSON status for DevCentr setup and PlayTime" "explorer-path-fix status --json"
+        example "Apply hook and repair running explorer.exe immediately" "explorer-path-fix apply"
+        example "Register logon task so the fix survives reboots and Explorer restarts" "explorer-path-fix install"
+        example "Remove logon task and unload hook cleanly" "explorer-path-fix uninstall"
+    }
+
+    section "commands" {
+        summary "Subcommands"
+        inline true
+
+        section "status" {
+            summary "Inspect Registry PATH lengths, dropped entries, breaking edge cases, and active Explorer hook state"
+            content "explorer-path-fix status [--json]"
+
+            dominance "high" {
+                option "--json" "Emit structured JSON status and warnings"
+            }
+        }
+
+        section "apply" {
+            summary "Load explorer-path-fix-hook.dll into running explorer.exe and repair PEB PATH now"
+            content "explorer-path-fix apply [--dll <path>]"
+
+            dominance "high" {
+                option "--dll" "Explicit path to explorer-path-fix-hook.dll"
+            }
+        }
+
+        section "watch" {
+            summary "Run lightweight TaskbarCreated watcher to re-apply automatically if explorer.exe restarts"
+            content "explorer-path-fix watch [--dll <path>]"
+        }
+
+        section "install" {
+            summary "Register idempotent logon scheduled task (user scope by default, or --machine with admin)"
+            content "explorer-path-fix install [--machine] [--apply]"
+
+            dominance "high" {
+                option "--machine" "Install machine-wide logon task (requires elevation)"
+                option "--apply" "Also apply immediately to the running explorer.exe"
+            }
+        }
+
+        section "uninstall" {
+            summary "Remove scheduled task and signal active Explorer hook to detach"
+            content "explorer-path-fix uninstall"
+        }
+
+        section "remove-hook" {
+            summary "Signal the hook inside running explorer.exe to restore IAT and detach without rebooting"
+            content "explorer-path-fix remove-hook"
+        }
+    }
+}

@@ -1,0 +1,48 @@
+= Pathman Usage Guide
+:description: Command-line reference for managing your Windows PATH.
+
+== The `pathman` CLI
+
+`pathman` is intended to be the primary interface for modifying the PATH.
+
+=== Viewing the PATH
+[source,bash]
+----
+pathman view
+----
+Lists all entries from both System (HKLM) and User (HKCU) scopes, merged and prioritized (1 is highest priority).
+
+=== Adding Entries
+[source,bash]
+----
+pathman add C:\my\bin
+pathman add C:\tools\bin --system
+----
+Default scope is **User**. Use `--system` to add to the System PATH (requires elevation).
+
+=== Removing Entries
+[source,bash]
+----
+pathman remove C:\my\bin
+pathman remove 5
+----
+Remove by exact string match or by the 1-based index from `pathman view`.
+
+=== Moving Entries (Priority management)
+[source,bash]
+----
+pathman move 10 1
+----
+Moves the entry at index 10 to index 1. If an entry is moved across the boundary between User and System entries, `pathman` handles the promotion or demotion automatically.
+
+== The `path` Command (Querying)
+
+The `path` binary (which is a shortcut to `pathman --`) acts as a replacement for the legacy `where` command.
+
+[source,bash]
+----
+path -- node
+----
+
+* **Output**: Lists every instance of `node` found in the PATH with its global priority and scope.
+* **Profiles**: If `profiles.sdl` contains a match for your environment, `path` will provide contextual advice (e.g., how to run that command in PowerShell).

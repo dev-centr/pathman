@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: DevCentr.Pathman
+PackageVersion: 0.1.0
+PackageLocale: en-US
+Publisher: DevCentr
+PublisherUrl: https://devcentr.org/
+PublisherSupportUrl: https://github.com/dev-centr/pathman/issues
+PackageName: Pathman
+PackageUrl: https://github.com/dev-centr/pathman
+License: MIT
+LicenseUrl: https://github.com/dev-centr/pathman/blob/main/LICENSE
+ShortDescription: Windows PATH management CLI and live truncation health diagnostics.
+Tags:
+  - windows
+  - path
+  - environment
+  - cli
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

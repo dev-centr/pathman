@@ -1,0 +1,8 @@
+profiles {
+    profile "windows" {
+        query_command "where.exe"
+        alias "path --"
+        description "Find executable by querying the environment path"
+        run_advice "You can run this command directly in CMD or PowerShell. In PowerShell, if it's a script, you might need to use & or specify the full path."
+    }
+}

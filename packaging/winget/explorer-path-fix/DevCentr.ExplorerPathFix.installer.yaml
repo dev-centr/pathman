@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+PackageIdentifier: DevCentr.ExplorerPathFix
+PackageVersion: 0.1.0
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: explorer-path-fix.exe
+    PortableCommandAlias: explorer-path-fix
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/dev-centr/pathman/releases/download/v0.1.0/explorer-path-fix-0.1.0-windows-x64.zip
+    InstallerSha256: REPLACE_WITH_RELEASE_SHA256
+ManifestType: installer
+ManifestVersion: 1.6.0

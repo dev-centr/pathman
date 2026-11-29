@@ -1,0 +1,5 @@
+name: pathman
+title: Pathman
+version: ~
+nav:
+- modules/ROOT/nav.adoc
