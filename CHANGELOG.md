@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.4] - 2026-12-01
+
+### Changed
+- The title's second line says "By DevCentr".
+
 ## [0.3.3] - 2026-12-01
 
 ### Changed
