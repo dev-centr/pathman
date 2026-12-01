@@ -145,7 +145,7 @@ $commonReg = @{
     StubExe        = $installedStub
     Owner          = "pathman"
     Package        = "DevCentr.Pathman"
-    PackageVersion = "0.3.5"
+    PackageVersion = "0.3.6"
     Scope          = $shimScope
 }
 if ($SkipPath) { $commonReg["SkipPath"] = $true }

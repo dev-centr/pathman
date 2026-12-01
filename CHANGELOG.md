@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.6] - 2026-12-01
+
+### Changed
+- The title byline says "Copyright (c) DevCentr" instead of a year.
+
 ## [0.3.5] - 2026-12-01
 
 ### Changed
