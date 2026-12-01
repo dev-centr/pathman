@@ -9,6 +9,8 @@ import std.path : baseName;
 import std.stdio : stderr, writeln;
 import std.string : toLower;
 
+enum string PATHMAN_VERSION = "0.2.0";
+
 int main(string[] args)
 {
     initTerm();
@@ -48,6 +50,11 @@ int main(string[] args)
     {
         switch (command.toLower)
         {
+            case "--version":
+            case "-v":
+            case "version":
+                writeln("pathman ", PATHMAN_VERSION);
+                return 0;
             case "welcome":
                 showWelcomeScreen();
                 return 0;

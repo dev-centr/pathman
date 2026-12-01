@@ -140,7 +140,7 @@ $uninstallBody = @(
 Remove-LegacyPathEntry -Dir $Prefix -TargetScope $shimScope
 
 # Register pathman + path shims AND detect/correct any unprioritized base/auto shim PATH entries
-$commonReg = @("-Action", "Register", "-StubExe", $installedStub, "-Owner", "pathman", "-Package", "DevCentr.Pathman", "-Scope", $shimScope)
+$commonReg = @("-Action", "Register", "-StubExe", $installedStub, "-Owner", "pathman", "-Package", "DevCentr.Pathman", "-PackageVersion", "0.2.0", "-Scope", $shimScope)
 if ($SkipPath) { $commonReg += "-SkipPath" }
 
 & $installedReg @commonReg -Command "pathman" -TargetExe $installedPathman

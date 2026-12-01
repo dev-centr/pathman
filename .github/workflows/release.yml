@@ -19,9 +19,10 @@ jobs:
         with:
           compiler: ldc-latest
 
-      - name: Build pure Pathman CLI, immutable osh-shim dispatcher & where-wrapper (zero hook DLL)
+      - name: Test & build pure Pathman CLI, immutable osh-shim dispatcher & where-wrapper (zero hook DLL)
         shell: pwsh
         run: |
+          dub test -c pathman --compiler=ldc2
           dub build -c pathman --compiler=ldc2 --build=release
           dub build -c path --compiler=ldc2 --build=release
           dub build -c osh-shim --compiler=ldc2 --build=release
