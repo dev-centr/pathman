@@ -15,7 +15,7 @@ See link:https://docs.devcentr.org/general-knowledge/reference/windows-path-trun
 
 == Quick Start
 
-In PowerShell, `pwsh`, and Git Bash, **`path`** is your primary interactive command (while **`pathman`** always works everywhere — including `cmd.exe`, Nushell, scripts, and if Windows ever reserves `path` — and running bare `pathman` displays the welcome screen & core feature axes).
+In PowerShell, `pwsh`, and Git Bash, **`path`** is your primary interactive command (while **`pathman`** always works everywhere — including `cmd.exe`, Nushell, scripts, and if Windows ever reserves `path` — and running bare `pathman` displays the welcome screen & core features).
 
 [source,powershell]
 ----
@@ -23,7 +23,7 @@ In PowerShell, `pwsh`, and Git Bash, **`path`** is your primary interactive comm
 # patch PowerShell's broken `where` alias, sync overflowed bins, and open a welcome terminal
 .\packaging\install.ps1
 
-# Show the colorized welcome screen & core feature axes
+# Show the colorized welcome screen & core features
 pathman
 
 # Inspect live PATH health, headroom to 4,094 chars, shim top-of-PATH priority, and Explorer hook status

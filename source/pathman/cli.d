@@ -186,7 +186,7 @@ void showWelcomeScreen()
     }
     writeln();
 
-    writeln(boldWhite("  Core Feature Axes:"));
+    writeln(boldWhite("  Core features:"));
     writeln("  " ~ boldCyan("1. Inspect & Health") ~ "      " ~ bold(c ~ " status") ~ " / " ~ bold(c ~ " view"));
     writeln(dim("     Live 4,094-char Explorer cliff headroom, truncation audit, and shim priority checks."));
     writeln("  " ~ boldCyan("2. Safe Registry Edits") ~ "   " ~ bold(c ~ " add <dir>") ~ " / " ~ bold(c ~ " remove <id>") ~ " / " ~ bold(c ~ " move <from> <to>"));
@@ -234,7 +234,7 @@ void showHelp(string subcommand = "")
         writeln("  " ~ boldCyan(c) ~ " <command> [args...]");
         writeln("  " ~ boldCyan(c ~ " -- <cmd>") ~ "               Shim-aware command lookup (alias: " ~ bold(c ~ " which <cmd>") ~ ")");
         writeln("  " ~ boldCyan(c ~ " <cmd>") ~ "                  Shorthand for `" ~ c ~ " -- <cmd>`");
-        writeln("  " ~ boldCyan("pathman") ~ "                  Show the welcome overview & core feature axes");
+        writeln("  " ~ boldCyan("pathman") ~ "                  Show the welcome overview");
         writeln();
         writeln(boldWhite("Core PATH commands:"));
         writeln("  " ~ boldGreen("view") ~ "                             List all Registry PATH entries with global priorities");

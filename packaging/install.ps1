@@ -19,7 +19,7 @@
     (unless -SkipWherePatch). Pass -MachineWhereHook (or elevated -Scope Machine) to also
     install the cross-shell `%ProgramData%\osh\bin\where.exe` wrapper.
   - Opens a new interactive terminal window running `pathman` so you immediately see the
-    colorized welcome screen, feature axes, and `path` shortcut guidance in a refreshed shell
+    colorized welcome screen, core features, and `path` shortcut guidance in a refreshed shell
     (unless -NoLaunch or CI=true).
 #>
 [CmdletBinding()]
@@ -145,7 +145,7 @@ $commonReg = @{
     StubExe        = $installedStub
     Owner          = "pathman"
     Package        = "DevCentr.Pathman"
-    PackageVersion = "0.3.2"
+    PackageVersion = "0.3.3"
     Scope          = $shimScope
 }
 if ($SkipPath) { $commonReg["SkipPath"] = $true }
@@ -176,7 +176,7 @@ if (-not $SkipWherePatch) {
 
 Write-Host "Installed Pathman to $Prefix"
 
-# Open a fresh interactive terminal running `pathman` (welcome + core feature axes + `path` guidance)
+# Open a fresh interactive terminal running `pathman` (welcome + core features + `path` guidance)
 $isInteractive = [Environment]::UserInteractive -and ($env:CI -ne "true") -and (-not $NoLaunch)
 if ($isInteractive) {
     $shellExe = (Get-Command pwsh.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1)
