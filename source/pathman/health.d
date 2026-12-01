@@ -1,5 +1,7 @@
 module pathman.health;
 
+import pathman.registry;
+import pathman.shims;
 import std.array : split;
 import std.file : exists;
 import std.format : format;
@@ -115,6 +117,37 @@ void showPathStatus(bool asJson)
                 format("Registry PATH has %d duplicate(s) and %d missing directory(s)", dupes, missing),
                 "Remove dead/duplicate entries with `pathman remove`.");
 
+        // 3. Check OpenShellOrg CLI Shims top-of-PATH priority (SH-1, SH-17)
+        string userBaseShim = canonicalShimDir(ShimScope.user);
+        string userAutoShim = canonicalAutoShimDir(ShimScope.user);
+        ptrdiff_t baseIdx = indexOfDirInScopePath(userBaseShim, false);
+        ptrdiff_t autoIdx = indexOfDirInScopePath(userAutoShim, false);
+        size_t autoShimCount = countAutoShims(ShimScope.user);
+        size_t overflowedDirs = 0;
+        {
+            size_t dummyLen = 0;
+            auto classified = classifyPathEntries(
+                getGlobalPath(), pRaw, loadExtendedDirs(),
+                DEFAULT_OVERFLOW_THRESHOLD, userBaseShim, userAutoShim, dummyLen
+            );
+            foreach (d; classified)
+                if (d.isOverflowed && !d.isExtended && !d.isSystemRoot && !d.isShimDir)
+                    overflowedDirs++;
+        }
+        bool shimTopOk = (baseIdx == 0 && autoIdx == 1);
+        if (!shimTopOk)
+        {
+            addWarn("SHIM_NOT_TOP_OF_PATH", "warning",
+                format("OpenShellOrg shim folders are not at top of User PATH (base index=%d, auto index=%d)", baseIdx, autoIdx),
+                "Run `pathman shim ensure-path` or `pathman extend sync` to place %USERPROFILE%\\.local\\bin and \\auto at indices 0 and 1.");
+        }
+        if (overflowedDirs > 0 && autoShimCount == 0)
+        {
+            addWarn("OVERFLOWED_DIRS_UNSHIMMED", "info",
+                format("%d PATH director(y/ies) exceed the 2,047-char truncation boundary with 0 auto-shims", overflowedDirs),
+                "Run `pathman extend sync` to auto-shim overflowed binaries into %USERPROFILE%\\.local\\bin\\auto.");
+        }
+
         if (asJson)
         {
             JSONValue root = JSONValue.emptyObject;
@@ -126,6 +159,11 @@ void showPathStatus(bool asJson)
             root["duplicateCount"] = cast(long) dupes;
             root["missingDirCount"] = cast(long) missing;
             root["hookActive"] = false;
+            root["shimBaseIndex"] = cast(long) baseIdx;
+            root["shimAutoIndex"] = cast(long) autoIdx;
+            root["shimTopPriorityOk"] = shimTopOk;
+            root["overflowedDirCount"] = cast(long) overflowedDirs;
+            root["autoShimCount"] = cast(long) autoShimCount;
             root["warnings"] = JSONValue(warns);
             writeln(root.toPrettyString());
             return;
@@ -135,6 +173,8 @@ void showPathStatus(bool asJson)
         writefln("  Registry PATH : Machine %d + User %d = %d chars (cliff: 4,094)", mRaw.length, uRaw.length, combined);
         writefln("  Explorer Hook : not installed (install separate DevCentr.ExplorerPathFix asset to protect >4,094)");
         writefln("  Health Counts : %d dropped User entries | %d duplicates | %d missing dirs", dropped, dupes, missing);
+        writefln("  CLI Shims     : %s (base idx=%d, auto idx=%d) | %d overflowed dirs | %d auto-shims",
+            shimTopOk ? "TOP PRIORITY OK" : "NOT AT TOP", baseIdx, autoIdx, overflowedDirs, autoShimCount);
         if (warns.length > 0)
         {
             writeln("\nWarnings & Edge Cases:");

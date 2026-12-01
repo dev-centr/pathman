@@ -1,21 +1,30 @@
 module pathman.utils;
 
-import std.file;
-import std.path;
-import std.process;
-import std.array;
-import std.algorithm;
-import std.string;
-import std.stdio;
-import sdlang;
-import pathman.registry;
 import core.sys.windows.windows;
+import pathman.registry;
+import pathman.shims;
+import sdlang;
+import std.algorithm : canFind;
+import std.array : split;
+import std.file : exists, isDir, isFile, readText;
+import std.path : buildNormalizedPath, buildPath;
+import std.process : environment;
+import std.stdio : writeln;
+import std.string : strip, toLower;
 import std.utf : toUTF16z, toUTF8;
 
 struct CommandMatch {
     string filePath;
     size_t priority;
     bool isSystem;
+    bool isExtended;
+    bool truncated;        // True if its directory is omitted from live process PATH
+    bool isShim;
+    string shimTarget;     // Dereferenced real target from .shim.kdl
+    string shimOwner;
+    string shimPackage;
+    string shimSourcePath;
+    string[] shadowedTargets;
 }
 
 struct Profile {
@@ -26,36 +35,28 @@ struct Profile {
 }
 
 string expandEnvironmentStrings(string input) {
-    auto wInput = input.toUTF16z;
-    uint size = ExpandEnvironmentStringsW(wInput, null, 0);
-    if (size == 0) return input;
-    
-    wchar[] buffer = new wchar[size];
-    if (ExpandEnvironmentStringsW(wInput, buffer.ptr, size) == 0) return input;
-    
-    // Size includes null terminator
-    return buffer[0..$-1].toUTF8;
+    return expandEnvStrings(input);
 }
 
 Profile[] loadProfiles() {
     if (!exists("profiles.sdl")) return [];
-    
+
     try {
         string content = readText("profiles.sdl");
         Tag root = parseSource(content);
         Profile[] profiles;
-        
+
         foreach (profilesTag; root.tags) {
             if (profilesTag.name == "profiles") {
                 foreach (pTag; profilesTag.tags) {
                     if (pTag.name == "profile") {
                         Profile p;
                         if (pTag.values.length > 0) p.name = pTag.values[0].get!string;
-                        
+
                         p.queryCommand = pTag.getTagValue!string("query_command", "");
                         p.description = pTag.getTagValue!string("description", "");
                         p.runAdvice = pTag.getTagValue!string("run_advice", "");
-                        
+
                         profiles ~= p;
                     }
                 }
@@ -68,24 +69,64 @@ Profile[] loadProfiles() {
     }
 }
 
+/// Shim-aware command lookup across Machine Registry PATH, User Registry PATH, and extended dirs.
 CommandMatch[] findCommand(string cmd) {
     auto entries = getGlobalPath();
+    auto extDirs = loadExtendedDirs();
+    auto procPath = environment.get("PATH", "");
+
+    bool[string] procSet;
+    foreach (seg; splitPathSegments(procPath)) {
+        auto k = normalizePathKey(seg);
+        if (k.length) procSet[k] = true;
+    }
+
     CommandMatch[] matches;
-    
-    string[] extensions = ["", ".exe", ".cmd", ".bat", ".com", ".ps1"];
-    
-    foreach (i, entry; entries) {
-        string expandedDir = expandEnvironmentStrings(entry.path);
-        if (!exists(expandedDir) || !isDir(expandedDir)) continue;
-        
+    string[] extensions = ["", ".exe", ".com", ".cmd", ".bat", ".ps1"];
+    bool[string] seenDirs;
+
+    void probeDir(string rawDir, size_t priority, bool isSystem, bool isExtended) {
+        string expandedDir = expandEnvStrings(rawDir).strip();
+        string normKey = normalizePathKey(rawDir);
+        if (!normKey.length || (normKey in seenDirs)) return;
+        seenDirs[normKey] = true;
+
+        if (!exists(expandedDir) || !isDir(expandedDir)) return;
+
         foreach (ext; extensions) {
-            string fullPath = buildPath(expandedDir, cmd ~ ext);
+            string fullPath = buildNormalizedPath(buildPath(expandedDir, cmd ~ ext));
             if (exists(fullPath) && isFile(fullPath)) {
-                matches ~= CommandMatch(fullPath, i + 1, entry.isSystem);
-                break; 
+                CommandMatch m;
+                m.filePath = fullPath;
+                m.priority = priority;
+                m.isSystem = isSystem;
+                m.isExtended = isExtended;
+                m.truncated = (normKey !in procSet);
+
+                ShimManifest sm;
+                if (tryReadShimManifestForExe(fullPath, sm)) {
+                    m.isShim = true;
+                    m.shimTarget = effectiveRealTarget(sm);
+                    m.shimOwner = sm.owner;
+                    m.shimPackage = sm.pkg;
+                    m.shimSourcePath = sm.sourcePath;
+                    m.shadowedTargets = sm.shadowedTargets;
+                }
+
+                matches ~= m;
+                break;
             }
         }
     }
-    
+
+    foreach (i, entry; entries) {
+        probeDir(entry.path, i + 1, entry.isSystem, false);
+    }
+
+    size_t nextPrio = entries.length + 1;
+    foreach (extDir; extDirs) {
+        probeDir(extDir, nextPrio++, false, true);
+    }
+
     return matches;
 }

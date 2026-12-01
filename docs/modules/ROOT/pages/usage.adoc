@@ -35,14 +35,51 @@ pathman move 10 1
 ----
 Moves the entry at index 10 to index 1. If an entry is moved across the boundary between User and System entries, `pathman` handles the promotion or demotion automatically.
 
-== The `path` Command (Querying)
+== The `path` / `pathman which` Command (Shim-Aware Querying)
 
-The `path` binary (which is a shortcut to `pathman --`) acts as a replacement for the legacy `where` command.
+The `path` binary (shortcut to `pathman --`) and `pathman which` / `pathman where` act as a shim-aware replacement for legacy `where.exe` and `which.exe`.
 
-[source,bash]
+[source,powershell]
 ----
+pathman which rg
+pathman which --resolve rg
+pathman which --json rg
 path -- node
 ----
 
-* **Output**: Lists every instance of `node` found in the PATH with its global priority and scope.
-* **Profiles**: If `profiles.sdl` contains a match for your environment, `path` will provide contextual advice (e.g., how to run that command in PowerShell).
+* **Shim dereferencing**: Reads sibling `<cmd>.shim.kdl` manifests to display both the shim path and the real target executable, its owner/package, and any shadowed duplicate targets.
+* **Truncation awareness**: Flags directories that exist in Registry `PATH` but are omitted (`TRUNCATED`) in the live process `PATH`.
+* **Opt-in shell hook**: Run `pathman shell-hook pwsh` (or `bash` / `nushell`) to get a TTY-safe interactive `which` function without hooking or modifying `System32\where.exe`.
+
+== Extending `PATH` with OpenShellOrg CLI Shims (`pathman extend`)
+
+`pathman extend` discovers binaries from overflowed `PATH` directories (and any extra directories you register) and materializes conforming OpenShellOrg `osh-shim.exe` + `.shim.kdl` shims inside `<shim-dir>\auto` (`%USERPROFILE%\.local\bin\auto` for User scope, `%ProgramData%\osh\bin\auto` for Machine scope).
+
+Both `<shim-dir>` and `<shim-dir>\auto` are automatically promoted to **positions 0 and 1** (highest priority) of the scope's `PATH` so they are never truncated (`SH-1`, `SH-17`).
+
+[source,powershell]
+----
+# Default overflow-only sync (directories crossing 2,047 chars or dropped from process PATH + extended dirs)
+pathman extend sync
+
+# Full discovery across all non-system PATH directories
+pathman extend sync --mode=all
+
+# Event-driven Registry watcher (SH-13) + 30s directory mtime check
+pathman extend watch
+
+# Extend PATH without adding a directory to Registry PATH at all
+pathman extend add C:\Tools\Custom\bin
+pathman extend sync
+
+# Inspect duplicate / shadowed binaries and optionally pin a preferred binary in base <shim-dir>
+pathman extend conflicts
+pathman shim pin dprint C:\Tools\dprint\dprint.exe
+----
+
+=== Duplicate-Binary Safety
+
+* Explicit shims in the base `<shim-dir>` always win; `auto\` never duplicates them.
+* In default `overflow` mode, if a command already resolves in an earlier non-overflowed `PATH` directory (such as `System32\sudo.exe` or `C:\Program Files\nu\bin\nu.exe`), `pathman` skips creating an `auto\` shim so it never hijacks a higher-priority command.
+* Across multiple overflowed or extended directories, first-seen in `PATH` order wins and shadowed candidates are recorded as `shadowed-target` entries in `.shim.kdl`.
+* System roots (`System32`, `SysWOW64`, `WindowsApps`, etc.) and common installer/uninstaller binaries (`unins000.exe`, `uninstall.exe`, `setup.exe`) are skipped by default.

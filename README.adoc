@@ -7,30 +7,51 @@
 
 Although both tools live in one repository and share the same live status JSON contract (powering both `pathman status` and **DevCentr -> Helpers**), CI publishes **two completely separate release ZIPs and WinGet packages**:
 
-1. **`DevCentr.Pathman`** (`pathman.exe`, `path.exe`, optional `pathman-gui`) — pure Registry `PATH` viewer/editor and read-only health diagnostics (`pathman status [--json]`). **Zero DLL injection.**
+1. **`DevCentr.Pathman`** (`pathman.exe`, `path.exe`, `osh-shim.exe`, optional `pathman-gui`) — pure Registry `PATH` viewer/editor, read-only health diagnostics (`pathman status [--json]`), OpenShellOrg CLI Shim overflow extension (`pathman extend sync|watch|add|conflicts`), and shim-aware command resolution (`pathman which`). **Zero DLL injection.**
 2. **`DevCentr.ExplorerPathFix`** (`explorer-fix/`: `explorer-path-fix.exe` + `explorer-path-fix-hook.dll`) — tiny 2-file standalone Explorer un-truncator bypassing Windows 11's 4,094-character `shell32!BuildEnvironmentPath` User `PATH` drop (zero Windhawk dependency).
 
-See link:https://docs.devcentr.org/general-knowledge/reference/windows-path-truncation/[Windows PATH truncation] for the full OS limits table and workaround matrix, and link:https://docs.opensh.org/open-shell-org/standard-cli-shims/[OpenShellOrg CLI Shims (`SH-n`)] for the long-term O(1) `PATH` shim standard.
+See link:https://docs.devcentr.org/general-knowledge/reference/windows-path-truncation/[Windows PATH truncation] for the full OS limits table and workaround matrix, and link:https://docs.opensh.org/open-shell-org/standard-cli-shims/[OpenShellOrg CLI Shims (`SH-n`)] for the long-term O(1) `PATH` shim standard (`SH-1`–`SH-17`).
 
 == Quick Start
 
 [source,powershell]
 ----
-# Inspect live PATH health, headroom to 4,094 chars, and Explorer hook status
+# Inspect live PATH health, headroom to 4,094 chars, shim top-of-PATH priority, and Explorer hook status
 pathman status
 pathman status --json
 
-# View, add, reorder, or resolve commands on PATH
-pathman view
+# Auto-shim binaries from overflowed PATH dirs into %USERPROFILE%\.local\bin\auto
+# and place %USERPROFILE%\.local\bin + \auto at the highest priority (indices 0 & 1) of PATH
+pathman extend sync
+pathman extend conflicts
+
+# Watch Registry PATH (SH-13) + directory mtimes so overflowed binaries stay synced automatically
+pathman extend watch
+
+# Extend PATH with extra directories WITHOUT adding them to Registry PATH
+pathman extend add C:\tools\custom\bin
+pathman extend sync
+
+# Shim-aware command lookup (dereferences .shim.kdl manifests, flags truncated entries & shadows)
+pathman which rg
+pathman which --resolve rg
 path -- node
+
+# View, add, reorder, or pin shims
+pathman view
+pathman shim ensure-path
+pathman shim pin rg C:\tools\rg\rg.exe
 ----
 
 == Build & Verify
 
 [source,powershell]
 ----
-# Core Pathman CLI
+# Core Pathman CLI + immutable osh-shim dispatcher
+dub test -c pathman --compiler=ldc2
+dub build -c osh-shim --compiler=ldc2 --build=release
 dub build -c pathman --compiler=ldc2 --build=release
+dub build -c path --compiler=ldc2 --build=release
 
 # Standalone Explorer PATH Fix (MSVC DLL + safe disposable host test + LDC2 CLI)
 .\explorer-fix\native\build.ps1
