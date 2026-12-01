@@ -170,7 +170,7 @@ void showWelcomeScreen()
     writeln();
     writeln(boldCyan("======================================================================"));
     writeln(boldWhite("  Welcome to Pathman") ~ dim(" - Windows PATH Manager & Overflow Shim Engine"));
-    writeln(dim("  Copyright (c) DevCentr. License: MIT"));
+    writeln(dim("  Copyright (c) DevCentr. License: MIT. https://devcentr.org"));
     writeln(boldCyan("======================================================================"));
     writeln();
 
@@ -220,7 +220,7 @@ void showHelp(string subcommand = "")
     if (subcommand == "")
     {
         writeln(boldCyan("Pathman") ~ dim(" - Windows PATH Management, Overflow Auto-Shimming & Shim-Aware Resolution"));
-        writeln(dim("Copyright (c) DevCentr. License: MIT"));
+        writeln(dim("Copyright (c) DevCentr. License: MIT. https://devcentr.org"));
         if (avail.pathAvailable)
         {
             writeln(dim("Primary interactive command: ") ~ boldCyan("path") ~ dim("  (full alias for cmd.exe/Nushell/scripts: ") ~ bold("pathman") ~ dim(")"));

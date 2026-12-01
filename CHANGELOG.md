@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.8] - 2026-12-01
+
+### Changed
+- The title's second line ends with https://devcentr.org.
+
 ## [0.3.7] - 2026-12-01
 
 ### Changed
