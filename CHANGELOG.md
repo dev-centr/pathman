@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.2] - 2026-12-01
+
+### Fixed
+- Help and welcome text uses ASCII hyphens so Windows consoles on the OEM code page no longer show the em dash as mojibake.
+- The title's second line names DevCentr.
+
 ## [0.3.1] - 2026-12-01
 
 ### Changed

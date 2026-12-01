@@ -169,7 +169,8 @@ void showWelcomeScreen()
 
     writeln();
     writeln(boldCyan("======================================================================"));
-    writeln(boldWhite("  Welcome to Pathman") ~ dim(" — Windows PATH Manager & Overflow Shim Engine"));
+    writeln(boldWhite("  Welcome to Pathman") ~ dim(" - Windows PATH Manager & Overflow Shim Engine"));
+    writeln(dim("  DevCentr"));
     writeln(boldCyan("======================================================================"));
     writeln();
 
@@ -204,7 +205,7 @@ void showWelcomeScreen()
             wStatus.ps51Patched ? "yes" : "no",
             wStatus.pwsh7Patched ? "yes" : "no",
             wStatus.machineWhereInstalled ? "yes" : "no"))
-        : boldYellow("not installed") ~ dim(" — run `" ~ c ~ " where-patch install` to fix PowerShell `where`");
+        : boldYellow("not installed") ~ dim(" - run `" ~ c ~ " where-patch install` to fix PowerShell `where`");
     writeln("    PowerShell where : " ~ patchBadge);
     writeln();
     writeln("  Run " ~ boldCyan(c ~ " --help") ~ " for full command reference, or " ~ boldCyan(c ~ " status") ~ " to check PATH health now.");
@@ -218,7 +219,8 @@ void showHelp(string subcommand = "")
 
     if (subcommand == "")
     {
-        writeln(boldCyan("Pathman") ~ dim(" — Windows PATH Management, Overflow Auto-Shimming & Shim-Aware Resolution"));
+        writeln(boldCyan("Pathman") ~ dim(" - Windows PATH Management, Overflow Auto-Shimming & Shim-Aware Resolution"));
+        writeln(dim("DevCentr"));
         if (avail.pathAvailable)
         {
             writeln(dim("Primary interactive command: ") ~ boldCyan("path") ~ dim("  (full alias for cmd.exe/Nushell/scripts: ") ~ bold("pathman") ~ dim(")"));
@@ -667,7 +669,7 @@ int cmdExtend(string[] args)
         );
         writeln(boldWhite("Configured Extended Directories (not added to Registry PATH):"));
         if (extDirs.length == 0)
-            writeln(dim("  (none — add one with `path extend add <dir>`)"));
+            writeln(dim("  (none - add one with `path extend add <dir>`)"));
         else
             foreach (d; extDirs) writeln("  - " ~ cyan(d));
 
@@ -823,7 +825,7 @@ int cmdWherePatch(string[] args)
     if (sub == "reset-notice")
     {
         resetWhereNoticeDismissed();
-        writeln(boldGreen("Reset where.exe notice flag — modal dialog will show again on the next `where.exe <token>` call."));
+        writeln(boldGreen("Reset where.exe notice flag - modal dialog will show again on the next `where.exe <token>` call."));
         return 0;
     }
     if (sub == "test-notice")
