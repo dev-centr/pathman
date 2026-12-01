@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
 PackageIdentifier: DevCentr.Pathman
-PackageVersion: 0.2.0
+PackageVersion: 0.2.1
 InstallerType: zip
 NestedInstallerType: portable
 NestedInstallerFiles:
@@ -10,7 +10,7 @@ NestedInstallerFiles:
     PortableCommandAlias: path
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/dev-centr/pathman/releases/download/v0.2.0/pathman-0.2.0-windows-x64.zip
+    InstallerUrl: https://github.com/dev-centr/pathman/releases/download/v0.2.1/pathman-0.2.1-windows-x64.zip
     InstallerSha256: REPLACE_WITH_RELEASE_SHA256
 ManifestType: installer
 ManifestVersion: 1.6.0

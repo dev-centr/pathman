@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.2.1] - 2026-12-01
+
+### Fixed
+- Fixed PowerShell hashtable splatting in `packaging/install.ps1` when invoking `register-osh-shim.ps1`.
+
 ## [0.2.0] - 2026-12-01
 
 ### Added
