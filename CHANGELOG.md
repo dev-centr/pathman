@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.5] - 2026-12-01
+
+### Changed
+- The title's second line is the byline, copyright, and license together: "By DevCentr. Copyright (c) 2026. License: MIT".
+
 ## [0.3.4] - 2026-12-01
 
 ### Changed
