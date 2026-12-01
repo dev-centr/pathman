@@ -1,14 +1,16 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-  Install DevCentr Pathman GUI (D + dui + dew) and register `pathman-gui` via OpenShellOrg CLI Shims.
+  Install DevCentr Pathman GUI + bundled CLI (`pathman-gui`, `pathman`, `path`) via OpenShellOrg CLI Shims.
 
 .DESCRIPTION
-  Separate release artifact from the CLI (`DevCentr.Pathman`) and Explorer hook (`DevCentr.ExplorerPathFix`).
-  Copies pathman-gui.exe, osh-shim.exe, register-osh-shim.ps1, and LICENSE to
-  %LOCALAPPDATA%\Programs\DevCentr\PathmanGui (or %ProgramFiles%\DevCentr\PathmanGui for Machine scope),
-  registers `pathman-gui` in the canonical shim directory (at top of PATH), creates a Start Menu
-  shortcut, and launches Pathman GUI unless -NoLaunch or CI=true.
+  Complete desktop edition packaging the D + dui + dew GUI (`pathman-gui.exe`) together with the
+  full Pathman CLI (`pathman.exe`, `path.exe`, `pathman-where.exe`, `osh-shim.exe`).
+  - Installs to %LOCALAPPDATA%\Programs\DevCentr\Pathman (or %ProgramFiles%\DevCentr\Pathman for Machine scope).
+  - Registers `pathman-gui`, `pathman`, and `path` in the canonical shim directory at top of PATH.
+  - Detects and repairs unprioritized base and `auto` shim PATH entries.
+  - Runs `pathman extend sync` (unless -SkipExtend) and installs the PowerShell `where` patch (unless -SkipWherePatch).
+  - Creates a Start Menu shortcut for Pathman GUI and launches it unless -NoLaunch or CI=true.
 #>
 [CmdletBinding()]
 param(
@@ -16,6 +18,9 @@ param(
     [ValidateSet("User", "Local", "System", "Machine")]
     [string] $Scope = "User",
     [switch] $SkipPath,
+    [switch] $SkipExtend,
+    [switch] $SkipWherePatch,
+    [switch] $MachineWhereHook,
     [switch] $NoLaunch,
     [string] $StubExe = ""
 )
@@ -24,9 +29,9 @@ $ErrorActionPreference = "Stop"
 $shimScope = if ($Scope -in @("System", "Machine")) { "Machine" } else { "User" }
 if ([string]::IsNullOrWhiteSpace($Prefix)) {
     $Prefix = if ($shimScope -eq "Machine") {
-        Join-Path $env:ProgramFiles "DevCentr\PathmanGui"
+        Join-Path $env:ProgramFiles "DevCentr\Pathman"
     } else {
-        Join-Path $env:LOCALAPPDATA "Programs\DevCentr\PathmanGui"
+        Join-Path $env:LOCALAPPDATA "Programs\DevCentr\Pathman"
     }
 }
 
@@ -48,6 +53,9 @@ function Copy-IfDifferent([string]$Src, [string]$Dst) {
 
 $guiSrc = Find-File "pathman-gui.exe"
 if (-not $guiSrc) { throw "pathman-gui.exe not found next to install-gui.ps1, repo root, or cwd." }
+$pathmanSrc = Find-File "pathman.exe"
+$pathSrc = Find-File "path.exe"
+$whereWrapSrc = Find-File "pathman-where.exe"
 $stubSrc = if ($StubExe -and (Test-Path -LiteralPath $StubExe)) { (Resolve-Path $StubExe).Path } else { Find-File "osh-shim.exe" }
 if (-not $stubSrc) { throw "osh-shim.exe dispatcher stub not found (SH-3)." }
 $regSrc = Find-File "register-osh-shim.ps1"
@@ -55,26 +63,68 @@ if (-not $regSrc) { throw "register-osh-shim.ps1 not found next to install-gui.p
 
 New-Item -ItemType Directory -Force -Path $Prefix | Out-Null
 $installedGui = Join-Path $Prefix "pathman-gui.exe"
+$installedPathman = Join-Path $Prefix "pathman.exe"
+$installedPath = Join-Path $Prefix "path.exe"
+$installedWhereWrap = Join-Path $Prefix "pathman-where.exe"
 $installedStub = Join-Path $Prefix "osh-shim.exe"
 $installedReg = Join-Path $Prefix "register-osh-shim.ps1"
 
 Copy-IfDifferent $guiSrc $installedGui
+Copy-IfDifferent $pathmanSrc $installedPathman
+Copy-IfDifferent $pathSrc $installedPath
+Copy-IfDifferent $whereWrapSrc $installedWhereWrap
 Copy-IfDifferent $stubSrc $installedStub
 Copy-IfDifferent $regSrc $installedReg
-Copy-IfDifferent (Find-File "LICENSE") (Join-Path $Prefix "LICENSE")
+foreach ($extra in @("profiles.sdl", "LICENSE")) {
+    Copy-IfDifferent (Find-File $extra) (Join-Path $Prefix $extra)
+}
 
-$regArgs = @{
+# Register `pathman-gui`, plus bundled `pathman` and `path` CLI shims at top of PATH
+$guiReg = @{
     Action         = "Register"
     Command        = "pathman-gui"
     TargetExe      = $installedGui
     StubExe        = $installedStub
     Owner          = "pathman-gui"
     Package        = "DevCentr.PathmanGui"
-    PackageVersion = "0.3.0"
+    PackageVersion = "0.3.1"
     Scope          = $shimScope
 }
-if ($SkipPath) { $regArgs["SkipPath"] = $true }
-& $installedReg @regArgs
+if ($SkipPath) { $guiReg["SkipPath"] = $true }
+& $installedReg @guiReg
+
+$cliReg = @{
+    Action         = "Register"
+    StubExe        = $installedStub
+    Owner          = "pathman"
+    Package        = "DevCentr.Pathman"
+    PackageVersion = "0.3.1"
+    Scope          = $shimScope
+}
+if ($SkipPath) { $cliReg["SkipPath"] = $true }
+if (Test-Path -LiteralPath $installedPathman) {
+    & $installedReg @cliReg -Command "pathman" -TargetExe $installedPathman
+}
+if (Test-Path -LiteralPath $installedPath) {
+    & $installedReg @cliReg -Command "path" -TargetExe $installedPath
+}
+
+if (-not $SkipPath) {
+    $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" +
+        [Environment]::GetEnvironmentVariable("Path", "User")
+}
+
+if ((Test-Path -LiteralPath $installedPathman) -and (-not $SkipExtend)) {
+    $syncArgs = @("extend", "sync", "--scope=$($shimScope.ToLowerInvariant())", "--stub=$installedStub")
+    if ($SkipPath) { $syncArgs += "--no-path" }
+    & $installedPathman @syncArgs
+}
+
+if ((Test-Path -LiteralPath $installedPathman) -and (-not $SkipWherePatch)) {
+    $wpArgs = @("where-patch", "install")
+    if ($MachineWhereHook -or ($shimScope -eq "Machine")) { $wpArgs += "--machine" }
+    & $installedPathman @wpArgs
+}
 
 # Create Start Menu shortcut (best-effort)
 try {
@@ -98,16 +148,24 @@ $uninstallBody = @(
     '$ErrorActionPreference = "Stop"',
     '$Prefix = Split-Path -Parent $MyInvocation.MyCommand.Path',
     "`$shimScope = '$shimScope'",
+    '$pm = Join-Path $Prefix "pathman.exe"',
+    'if (Test-Path -LiteralPath $pm) {',
+    '    $wpArgs = @("where-patch", "uninstall")',
+    '    if ($shimScope -eq "Machine") { $wpArgs += "--machine" }',
+    '    try { & $pm @wpArgs } catch { }',
+    '}',
     '$reg = Join-Path $Prefix "register-osh-shim.ps1"',
     'if (Test-Path -LiteralPath $reg) {',
     '    & $reg -Action Unregister -Command "pathman-gui" -Owner "pathman-gui" -Scope $shimScope',
+    '    & $reg -Action Unregister -Command "pathman" -Owner "pathman" -Scope $shimScope',
+    '    & $reg -Action Unregister -Command "path" -Owner "pathman" -Scope $shimScope',
     '}',
     'Remove-Item -LiteralPath $Prefix -Recurse -Force',
-    'Write-Host "Removed $Prefix and unregistered pathman-gui shim."'
+    'Write-Host "Removed $Prefix and unregistered pathman-gui/pathman/path shims."'
 ) -join "`n"
 [IO.File]::WriteAllText($uninstall, $uninstallBody + "`n", [Text.UTF8Encoding]::new($false))
 
-Write-Host "Installed Pathman GUI to $Prefix"
+Write-Host "Installed Pathman GUI + CLI to $Prefix"
 
 if ([Environment]::UserInteractive -and ($env:CI -ne "true") -and (-not $NoLaunch)) {
     Start-Process -FilePath $installedGui

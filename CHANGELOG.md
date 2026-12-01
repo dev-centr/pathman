@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.1] - 2026-12-01
+
+### Changed
+- Bundled the full Pathman CLI (`pathman.exe`, `path.exe`, `pathman-where.exe`, `profiles.sdl`) inside the `pathman-gui-<ver>-windows-x64.zip` release artifact and `packaging/install-gui.ps1`.
+- Added WinGet manifests for `DevCentr.PathmanGui` (moniker `pathman-gui`, exposing `pathman-gui`, `pathman`, `path`) alongside `DevCentr.Pathman` (moniker `pathman`, exposing `pathman`, `path`).
+
 ## [0.3.0] - 2026-12-01
 
 ### Added

@@ -53,8 +53,8 @@ jobs:
           Copy-Item pathman.exe, path.exe, osh-shim.exe, pathman-where.exe, profiles.sdl, LICENSE, packaging/install.ps1, packaging/register-osh-shim.ps1 dist/pathman/
           Compress-Archive -Path dist/pathman/* -DestinationPath "dist/pathman-$ver-windows-x64.zip" -Force
 
-          # Package 2: DevCentr.PathmanGui (standalone D + dui + dew desktop GUI — zero external DLLs)
-          Copy-Item pathman-gui.exe, osh-shim.exe, LICENSE, packaging/install-gui.ps1, packaging/register-osh-shim.ps1 dist/pathman-gui/
+          # Package 2: DevCentr.PathmanGui (standalone D + dui + dew desktop GUI + bundled Pathman CLI — zero external DLLs)
+          Copy-Item pathman-gui.exe, pathman.exe, path.exe, osh-shim.exe, pathman-where.exe, profiles.sdl, LICENSE, packaging/install-gui.ps1, packaging/install.ps1, packaging/register-osh-shim.ps1 dist/pathman-gui/
           Compress-Archive -Path dist/pathman-gui/* -DestinationPath "dist/pathman-gui-$ver-windows-x64.zip" -Force
 
           # Package 3: DevCentr.ExplorerPathFix (minimal 2-file standalone Explorer hook)

@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
 PackageIdentifier: DevCentr.Pathman
-PackageVersion: 0.2.1
+PackageVersion: 0.3.1
 PackageLocale: en-US
 Publisher: DevCentr
 PublisherUrl: https://devcentr.org/
@@ -9,7 +9,8 @@ PackageName: Pathman
 PackageUrl: https://github.com/dev-centr/pathman
 License: MIT
 LicenseUrl: https://github.com/dev-centr/pathman/blob/main/LICENSE
-ShortDescription: Windows PATH management CLI and live truncation health diagnostics.
+ShortDescription: Windows PATH management CLI, overflow CLI shim extender, and live truncation health diagnostics.
+Moniker: pathman
 Tags:
   - windows
   - path
