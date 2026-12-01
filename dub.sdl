@@ -6,7 +6,7 @@ dependency "sdlang-d" version="~>0.10.6"
 
 targetType "executable"
 targetName "pathman"
-excludedSourceFiles "source/gui_main.d" "source/osh_shim.d"
+excludedSourceFiles "source/gui_main.d" "source/osh_shim.d" "source/where_wrapper.d"
 
 subPackage "./explorer-fix"
 
@@ -15,7 +15,7 @@ subPackage {
     targetType "executable"
     targetName "pathman-gui"
     mainSourceFile "source/gui_main.d"
-    excludedSourceFiles "source/app.d" "source/osh_shim.d"
+    excludedSourceFiles "source/app.d" "source/osh_shim.d" "source/where_wrapper.d"
     dependency "pathman" path="."
     dependency "sdlang-d" version="~>0.10.6"
     dependency "dqt" version="~>6.4.2"
@@ -37,5 +37,12 @@ configuration "osh-shim" {
     targetType "executable"
     targetName "osh-shim"
     mainSourceFile "source/osh_shim.d"
-    excludedSourceFiles "source/app.d" "source/gui_main.d" "source/pathman/*"
+    excludedSourceFiles "source/app.d" "source/gui_main.d" "source/where_wrapper.d" "source/pathman/*"
+}
+
+configuration "where-wrapper" {
+    targetType "executable"
+    targetName "pathman-where"
+    mainSourceFile "source/where_wrapper.d"
+    excludedSourceFiles "source/app.d" "source/gui_main.d" "source/osh_shim.d" "source/pathman/*"
 }

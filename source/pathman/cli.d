@@ -2,141 +2,397 @@ module pathman.cli;
 
 import pathman.registry;
 import pathman.shims;
+import pathman.term;
 import pathman.utils;
-import std.algorithm : canFind, count, countUntil, filter, remove, startsWith;
+import pathman.where_patch;
+import std.algorithm : canFind, count, countUntil, endsWith, filter, remove, startsWith;
 import std.array : array, insertInPlace;
 import std.conv : to;
-import std.file : exists, readText;
+import std.file : exists, thisExePath;
+import std.format : format;
 import std.json : JSONValue;
+import std.path : baseName, dirName;
 import std.process : environment, spawnProcess;
 import std.stdio : stderr, writef, writefln, writeln;
 import std.string : strip, toLower;
 
-void showHelp(string subcommand = "") {
-    if (subcommand == "") {
-        writeln("Pathman - Windows PATH Management, Overflow Auto-Shimming & Shim-Aware Resolution");
-        writeln("Usage: pathman <command> [args...]");
-        writeln("       path -- <cmd>               : Shim-aware command lookup (alias: pathman which <cmd>)");
-        writeln("       path <cmd>                  : Shorthand for `path -- <cmd>`");
-        writeln("\nCore PATH commands:");
-        writeln("  view                             : List all Registry PATH entries with global priorities");
-        writeln("  status [--json]                  : Live PATH health, truncation warnings, Explorer hook & shim priority");
-        writeln("  add <path> [--system]            : Add a new path entry");
-        writeln("  remove <path_or_idx>             : Remove a path entry by path or 1-based index");
-        writeln("  move <path_or_idx> <new_idx>     : Change priority of a path entry");
-        writeln("\nOpenShellOrg CLI Shim extension (`pathman extend`, SH-1 / SH-17):");
-        writeln("  extend sync [flags]              : Auto-shim discovered binaries into <shim-dir>\\auto & pin shims to top of PATH");
-        writeln("     --mode=overflow|all           : Default `overflow` (only overflowed PATH dirs + extended dirs) or `all`");
-        writeln("     --threshold=<chars>           : Overflow boundary in expanded chars (default: 2047)");
-        writeln("     --scope=user|machine          : Target User (%USERPROFILE%\\.local\\bin) or Machine (%ProgramData%\\osh\\bin)");
-        writeln("     --exe-only                    : Only import .exe/.com (skip .cmd/.bat script wrappers)");
-        writeln("     --allow-shadow                : Allow auto-shims even if an earlier non-overflowed dir has the same command");
-        writeln("     --no-filter                   : Include installer/uninstaller binaries normally skipped");
-        writeln("     --stub=<osh-shim.exe>         : Explicit path to immutable osh-shim.exe dispatcher");
-        writeln("     --dry-run | --no-path | --json");
-        writeln("  extend watch [--poll=30] [flags] : Event-driven Registry watcher (SH-13) + dir mtime check");
-        writeln("  extend add <dir>                 : Register an extra directory for auto-shimming without growing Registry PATH");
-        writeln("  extend remove <dir>              : Remove an extra extended directory");
-        writeln("  extend list                      : Show configured extended directories & current overflow classification");
-        writeln("  extend conflicts [--json]        : Show duplicate/shadowed binaries skipped or recorded during sync");
-        writeln("  extend clear [--scope=...]       : Remove all pathman-auto shims from <shim-dir>\\auto");
-        writeln("\nShim management & shim-aware lookup:");
-        writeln("  shim ensure-path [--scope=...]   : Promote <shim-dir> and <shim-dir>\\auto to indices 0 & 1 of PATH");
-        writeln("  shim pin <cmd> <target> [--force]: Pin an explicit shim in base <shim-dir> to override duplicates");
-        writeln("  which <cmd> [--all] [--resolve] [--json] : Shim-aware lookup (alias: `where`, `--`)");
-        writeln("  shell-hook <pwsh|bash|nushell>   : Print opt-in TTY-safe shell helper for shim-aware `which`");
-        writeln("\nAppend '?' or '--help' to any command for details.");
-    } else {
+version (Windows)
+{
+    import core.sys.windows.windows;
+    import core.sys.windows.tlhelp32;
+    import std.utf : toUTF8;
+
+    private string detectParentProcessName()
+    {
+        DWORD selfPid = GetCurrentProcessId();
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snap == INVALID_HANDLE_VALUE || snap is null) return "";
+        scope(exit) CloseHandle(snap);
+
+        DWORD parentPid = 0;
+        string[DWORD] pidToName;
+        PROCESSENTRY32W pe;
+        pe.dwSize = PROCESSENTRY32W.sizeof;
+        if (Process32FirstW(snap, &pe))
+        {
+            do
+            {
+                size_t len = 0;
+                while (len < pe.szExeFile.length && pe.szExeFile[len] != 0) len++;
+                string exeName = toUTF8(pe.szExeFile[0 .. len]).toLower();
+                pidToName[pe.th32ProcessID] = exeName;
+                if (pe.th32ProcessID == selfPid)
+                    parentPid = pe.th32ParentProcessID;
+            }
+            while (Process32NextW(snap, &pe));
+        }
+
+        // If launched through osh-shim.exe, step one level higher to the real shell
+        if (auto pName = parentPid in pidToName)
+        {
+            if (*pName == "pathman.exe" || *pName == "path.exe" || *pName == "osh-shim.exe")
+            {
+                // Re-walk to find grandparent
+                pe.dwSize = PROCESSENTRY32W.sizeof;
+                if (Process32FirstW(snap, &pe))
+                {
+                    do
+                    {
+                        if (pe.th32ProcessID == parentPid)
+                        {
+                            if (auto gp = pe.th32ParentProcessID in pidToName)
+                                return *gp;
+                            break;
+                        }
+                    }
+                    while (Process32NextW(snap, &pe));
+                }
+            }
+            return *pName;
+        }
+        return "";
+    }
+}
+
+struct PathAliasAvailability
+{
+    bool pathAvailable;
+    string preferredCmd; // "path" when unblocked, "pathman" when blocked
+    string blockReason;  // empty when unblocked
+}
+
+/// Detect whether the short `path` command is unblocked in the current shell and PATH.
+/// Automatically falls back to encouraging `pathman` if `cmd.exe`, Nushell, or a future
+/// Windows/System32 `path.exe` shadows or reserves `path`.
+PathAliasAvailability detectPathCommandAvailability()
+{
+    PathAliasAvailability res;
+    res.pathAvailable = true;
+    res.preferredCmd = "path";
+
+    // 1. Shell built-in collisions (cmd.exe internal PATH command, Nushell `path` stdlib)
+    if (environment.get("NU_VERSION", "").length > 0)
+    {
+        res.pathAvailable = false;
+        res.preferredCmd = "pathman";
+        res.blockReason = "Nushell reserves `path` as a built-in command namespace";
+        return res;
+    }
+
+    version (Windows)
+    {
+        string parentExe = detectParentProcessName();
+        if (parentExe == "cmd.exe")
+        {
+            res.pathAvailable = false;
+            res.preferredCmd = "pathman";
+            res.blockReason = "cmd.exe reserves `path` as an internal built-in command";
+            return res;
+        }
+        if (parentExe == "nu.exe")
+        {
+            res.pathAvailable = false;
+            res.preferredCmd = "pathman";
+            res.blockReason = "Nushell reserves `path` as a built-in command namespace";
+            return res;
+        }
+    }
+
+    // 2. PATH binary shadowing check (e.g. if Microsoft ever ships System32\path.exe or WindowsApps\path.exe)
+    auto matches = findCommand("path");
+    if (matches.length == 0)
+    {
+        res.pathAvailable = false;
+        res.preferredCmd = "pathman";
+        res.blockReason = "`path` shim is not registered on PATH";
+        return res;
+    }
+
+    auto first = matches[0];
+    bool isOurs = false;
+    string selfDirKey = normalizePathKey(dirName(thisExePath()));
+
+    if (first.isShim)
+    {
+        string pkgLow = first.shimPackage.toLower();
+        string targetLow = first.shimTarget.toLower();
+        if (pkgLow == "devcentr.pathman" || pkgLow == "dev-centr.pathman" ||
+            targetLow.endsWith(`\path.exe`) || targetLow.endsWith(`\pathman.exe`))
+        {
+            isOurs = true;
+        }
+    }
+    else if (normalizePathKey(dirName(first.filePath)) == selfDirKey)
+    {
+        isOurs = true;
+    }
+
+    if (!isOurs)
+    {
+        res.pathAvailable = false;
+        res.preferredCmd = "pathman";
+        res.blockReason = format("`path` is shadowed by a higher-priority executable: %s", first.filePath);
+        return res;
+    }
+
+    return res;
+}
+
+/// Rich colorized welcome screen shown when bare `pathman` is invoked (and launched in a fresh terminal after install).
+void showWelcomeScreen()
+{
+    auto avail = detectPathCommandAvailability();
+    string c = avail.preferredCmd;
+    auto wStatus = getWherePatchStatus();
+    string userBase = canonicalShimDir(ShimScope.user);
+    string userAuto = canonicalAutoShimDir(ShimScope.user);
+
+    writeln();
+    writeln(boldCyan("======================================================================"));
+    writeln(boldWhite("  Welcome to Pathman") ~ dim(" — Windows PATH Manager & Overflow Shim Engine"));
+    writeln(boldCyan("======================================================================"));
+    writeln();
+
+    if (avail.pathAvailable)
+    {
+        writeln(boldGreen("  Quick tip: ") ~ "Use " ~ boldCyan("path") ~ " as your everyday command in PowerShell, pwsh, and Git Bash!");
+        writeln(dim("             (Keep `pathman` handy for cmd.exe, Nushell, and scripts where `path` is a built-in.)"));
+    }
+    else
+    {
+        writeln(boldYellow("  Notice: ") ~ "Using " ~ boldCyan("pathman") ~ " as your primary command in this environment.");
+        writeln(dim("          Reason: " ~ avail.blockReason ~ "."));
+    }
+    writeln();
+
+    writeln(boldWhite("  Core Feature Axes:"));
+    writeln("  " ~ boldCyan("1. Inspect & Health") ~ "      " ~ bold(c ~ " status") ~ " / " ~ bold(c ~ " view"));
+    writeln(dim("     Live 4,094-char Explorer cliff headroom, truncation audit, and shim priority checks."));
+    writeln("  " ~ boldCyan("2. Safe Registry Edits") ~ "   " ~ bold(c ~ " add <dir>") ~ " / " ~ bold(c ~ " remove <id>") ~ " / " ~ bold(c ~ " move <from> <to>"));
+    writeln(dim("     Preserves REG_EXPAND_SZ, broadcasts WM_SETTINGCHANGE, never truncates like setx."));
+    writeln("  " ~ boldCyan("3. Overflow Auto-Shims") ~ "   " ~ bold(c ~ " extend sync") ~ " / " ~ bold(c ~ " extend watch") ~ " / " ~ bold(c ~ " extend conflicts"));
+    writeln(dim("     Rescues truncated PATH bins into <shim-dir>\\auto at top priority with duplicate guards."));
+    writeln("  " ~ boldCyan("4. Shim Lookup & `where`") ~ " " ~ bold(c ~ " which <cmd>") ~ " / " ~ bold(c ~ " where-patch status"));
+    writeln(dim("     Dereferences .shim.kdl targets and patches PowerShell/pwsh's broken `where` alias."));
+    writeln();
+
+    writeln(boldWhite("  Environment Snapshot:"));
+    writeln("    Shim base folder : " ~ cyan(userBase) ~ dim("  (OpenShellOrg SH-1 canonical user shim dir)"));
+    writeln("    Auto-shim folder : " ~ cyan(userAuto) ~ dim("  (overflowed & extended binaries)"));
+    string patchBadge = (wStatus.ps51Patched || wStatus.pwsh7Patched)
+        ? boldGreen("ACTIVE") ~ dim(format(" (PS 5.1=%s, pwsh 7=%s, machine where.exe=%s)",
+            wStatus.ps51Patched ? "yes" : "no",
+            wStatus.pwsh7Patched ? "yes" : "no",
+            wStatus.machineWhereInstalled ? "yes" : "no"))
+        : boldYellow("not installed") ~ dim(" — run `" ~ c ~ " where-patch install` to fix PowerShell `where`");
+    writeln("    PowerShell where : " ~ patchBadge);
+    writeln();
+    writeln("  Run " ~ boldCyan(c ~ " --help") ~ " for full command reference, or " ~ boldCyan(c ~ " status") ~ " to check PATH health now.");
+    writeln();
+}
+
+void showHelp(string subcommand = "")
+{
+    auto avail = detectPathCommandAvailability();
+    string c = avail.preferredCmd;
+
+    if (subcommand == "")
+    {
+        writeln(boldCyan("Pathman") ~ dim(" — Windows PATH Management, Overflow Auto-Shimming & Shim-Aware Resolution"));
+        if (avail.pathAvailable)
+        {
+            writeln(dim("Primary interactive command: ") ~ boldCyan("path") ~ dim("  (full alias for cmd.exe/Nushell/scripts: ") ~ bold("pathman") ~ dim(")"));
+        }
+        else
+        {
+            writeln(boldYellow("Note: ") ~ dim("`path` is unavailable here (" ~ avail.blockReason ~ "); using ") ~ boldCyan("pathman") ~ dim("."));
+        }
+        writeln();
+        writeln(boldWhite("Usage:"));
+        writeln("  " ~ boldCyan(c) ~ " <command> [args...]");
+        writeln("  " ~ boldCyan(c ~ " -- <cmd>") ~ "               Shim-aware command lookup (alias: " ~ bold(c ~ " which <cmd>") ~ ")");
+        writeln("  " ~ boldCyan(c ~ " <cmd>") ~ "                  Shorthand for `" ~ c ~ " -- <cmd>`");
+        writeln("  " ~ boldCyan("pathman") ~ "                  Show the welcome overview & core feature axes");
+        writeln();
+        writeln(boldWhite("Core PATH commands:"));
+        writeln("  " ~ boldGreen("view") ~ "                             List all Registry PATH entries with global priorities");
+        writeln("  " ~ boldGreen("status") ~ " [--json]                  Live PATH health, truncation warnings, Explorer hook & shim priority");
+        writeln("  " ~ boldGreen("add") ~ " <path> [--system]            Add a new path entry");
+        writeln("  " ~ boldGreen("remove") ~ " <path_or_idx>             Remove a path entry by path or 1-based index");
+        writeln("  " ~ boldGreen("move") ~ " <path_or_idx> <new_idx>     Change priority of a path entry");
+        writeln();
+        writeln(boldWhite("OpenShellOrg CLI Shim extension (`" ~ c ~ " extend`, SH-1 / SH-17):"));
+        writeln("  " ~ boldGreen("extend sync") ~ " [flags]              Auto-shim discovered bins into <shim-dir>\\auto & pin shims to top of PATH");
+        writeln(dim("     --mode=overflow|all           Default `overflow` (overflowed PATH dirs + extended dirs) or `all`"));
+        writeln(dim("     --threshold=<chars>           Overflow boundary in expanded chars (default: 2047)"));
+        writeln(dim("     --scope=user|machine          Target User (%USERPROFILE%\\.local\\bin) or Machine (%ProgramData%\\osh\\bin)"));
+        writeln(dim("     --exe-only | --allow-shadow | --no-filter | --stub=<osh-shim.exe> | --dry-run | --no-path | --json"));
+        writeln("  " ~ boldGreen("extend watch") ~ " [--poll=30] [flags] Event-driven Registry watcher (SH-13) + dir mtime check");
+        writeln("  " ~ boldGreen("extend add") ~ " <dir>                 Register an extra directory without growing Registry PATH");
+        writeln("  " ~ boldGreen("extend remove") ~ " <dir>              Remove an extra extended directory");
+        writeln("  " ~ boldGreen("extend list") ~ "                      Show configured extended directories & overflow classification");
+        writeln("  " ~ boldGreen("extend conflicts") ~ " [--json]        Show duplicate/shadowed binaries skipped or recorded during sync");
+        writeln("  " ~ boldGreen("extend clear") ~ " [--scope=...]       Remove all pathman-auto shims from <shim-dir>\\auto");
+        writeln();
+        writeln(boldWhite("Shim management, shim-aware lookup & PowerShell `where` fix:"));
+        writeln("  " ~ boldGreen("shim ensure-path") ~ " [--scope=...]   Detect & promote <shim-dir> and <shim-dir>\\auto to indices 0 & 1");
+        writeln("  " ~ boldGreen("shim pin") ~ " <cmd> <target> [--force] Pin an explicit shim in base <shim-dir> to override duplicates");
+        writeln("  " ~ boldGreen("which") ~ " <cmd> [--all] [--resolve] [--json]   Shim-aware lookup (aliases: `where`, `--`)");
+        writeln("  " ~ boldGreen("where-patch") ~ " <install|uninstall|status|reset-notice|test-notice> [--machine]");
+        writeln(dim("                                   Fix PowerShell/pwsh `where` alias & optional cross-shell `where.exe` notice"));
+        writeln("  " ~ boldGreen("shell-hook") ~ " <pwsh|bash|nushell>   Print opt-in TTY-safe shell helper for shim-aware `which`");
+        writeln();
+        writeln(dim("Append '?' or '--help' to any command for details."));
+    }
+    else
+    {
         auto sub = subcommand.toLower();
-        if (sub == "extend") {
-            writeln("Usage: pathman extend <sync|watch|add|remove|list|conflicts|clear> [args...]");
+        if (sub == "extend")
+        {
+            writeln(boldCyan("Usage: ") ~ bold(c ~ " extend <sync|watch|add|remove|list|conflicts|clear> [args...]"));
             writeln("Extends Windows PATH safely using OpenShellOrg CLI Shims (<shim-dir>\\auto) at top priority.");
             writeln("Defaults to `--mode=overflow` (only directories past 2,047 chars or dropped from process PATH + extended dirs)");
             writeln("to minimize duplicate entries in legacy `where.exe` / `which.exe`.");
-        } else if (sub == "which" || sub == "where") {
-            writeln("Usage: pathman which <cmd> [--all] [--resolve] [--json]");
+        }
+        else if (sub == "which" || sub == "where")
+        {
+            writeln(boldCyan("Usage: ") ~ bold(c ~ " which <cmd> [--all] [--resolve] [--json]"));
             writeln("Resolves <cmd> across Machine/User Registry PATH and extended dirs, dereferencing .shim.kdl manifests.");
-            writeln("  --all     : Show every match (default shows all matches in table, or first match with --resolve)");
-            writeln("  --resolve : Print only the dereferenced real target path(s), suitable for scripts");
-            writeln("  --json    : Structured JSON output");
-        } else {
-            writeln("Help for " ~ subcommand ~ ": run `pathman --help` for full usage.");
+            writeln("  " ~ bold("--all") ~ "     Show every match");
+            writeln("  " ~ bold("--resolve") ~ " Print only the dereferenced real target path(s), suitable for scripts");
+            writeln("  " ~ bold("--json") ~ "    Structured JSON output");
+        }
+        else if (sub == "where-patch")
+        {
+            writeln(boldCyan("Usage: ") ~ bold(c ~ " where-patch <install|uninstall|status|reset-notice|test-notice> [--machine]"));
+            writeln("Patches PowerShell 5.1 and PowerShell 7 (pwsh) profiles so `where <cmd>` resolves executables");
+            writeln("while `<items> | where { ... }` pipeline filtering continues to forward to Where-Object.");
+            writeln("Pass " ~ bold("--machine") ~ " (elevated) to also install a cross-shell `%ProgramData%\\osh\\bin\\where.exe` wrapper.");
+        }
+        else
+        {
+            writeln("Help for " ~ bold(subcommand) ~ ": run `" ~ c ~ " --help` for full usage.");
         }
     }
 }
 
-void viewPath() {
+void maybeShowPathAliasTip(bool invokedAsPathman, string subcommand, bool machineOutput)
+{
+    if (!invokedAsPathman || machineOutput) return;
+    if (!stderrIsTty()) return;
+    auto avail = detectPathCommandAvailability();
+    if (!avail.pathAvailable) return;
+    stderr.writeln(dim("Tip: In PowerShell/pwsh/Bash you can run `" ~ avail.preferredCmd ~ " " ~ subcommand ~ "` (run `pathman` alone for the welcome overview).", true));
+}
+
+void viewPath()
+{
     auto entries = getGlobalPath();
-    writeln("Index | Scope  | Path");
-    writeln("------|--------|---------------------------------------------------");
-    foreach (i, entry; entries) {
-        writef("%5d | %s | %s\n", i + 1, entry.isSystem ? "System" : "User  ", entry.path);
+    writeln(boldWhite("Index | Scope  | Path"));
+    writeln(dim("------|--------|---------------------------------------------------"));
+    foreach (i, entry; entries)
+    {
+        string scopeCol = entry.isSystem ? cyan("System") : green("User  ");
+        writef("%s | %s | %s\n", bold(format("%5d", i + 1)), scopeCol, entry.path);
     }
 }
 
-void addPath(string newPath, bool isSystem) {
+void addPath(string newPath, bool isSystem)
+{
     auto entries = getGlobalPath();
     auto key = normalizePathKey(newPath);
-    if (entries.canFind!(e => normalizePathKey(e.path) == key)) {
-        writefln("Path '%s' is already in the environment.", newPath);
+    if (entries.canFind!(e => normalizePathKey(e.path) == key))
+    {
+        writefln("%s Path '%s' is already in the environment.", boldYellow("[info]"), newPath);
         return;
     }
 
     PathEntry entry = { path: newPath, isSystem: isSystem };
-    if (isSystem) {
+    if (isSystem)
+    {
         size_t sysEnd = entries.filter!(e => e.isSystem).count;
         entries.insertInPlace(sysEnd, entry);
-    } else {
+    }
+    else
+    {
         entries ~= entry;
     }
 
-    if (setGlobalPath(entries)) {
-        writeln("Successfully added path.");
-    } else {
-        writeln("Error: Failed to update registry. You may need to run as administrator.");
-    }
+    if (setGlobalPath(entries))
+        writeln(boldGreen("Successfully added path."));
+    else
+        writeln(boldRed("Error:") ~ " Failed to update registry. You may need to run as administrator.");
 }
 
-void removePath(string target) {
+void removePath(string target)
+{
     auto entries = getGlobalPath();
     size_t idx = size_t.max;
 
-    try {
+    try
+    {
         idx = target.to!size_t - 1;
-    } catch (Exception) {
+    }
+    catch (Exception)
+    {
         auto key = normalizePathKey(target);
         auto found = entries.countUntil!(e => normalizePathKey(e.path) == key || e.path.toLower == target.toLower);
         if (found != -1) idx = cast(size_t) found;
     }
 
-    if (idx >= entries.length) {
-        writefln("Error: Could not find entry '%s'.", target);
+    if (idx >= entries.length)
+    {
+        writefln("%s Could not find entry '%s'.", boldRed("Error:"), target);
         return;
     }
 
     entries = entries.remove(idx);
-    if (setGlobalPath(entries)) {
-        writeln("Successfully removed path.");
-    } else {
-        writeln("Error: Failed to update registry.");
-    }
+    if (setGlobalPath(entries))
+        writeln(boldGreen("Successfully removed path."));
+    else
+        writeln(boldRed("Error:") ~ " Failed to update registry.");
 }
 
-void movePath(string target, size_t newPos) {
+void movePath(string target, size_t newPos)
+{
     auto entries = getGlobalPath();
     size_t oldIdx = size_t.max;
     size_t targetIdx = newPos - 1;
 
-    try {
+    try
+    {
         oldIdx = target.to!size_t - 1;
-    } catch (Exception) {
+    }
+    catch (Exception)
+    {
         auto key = normalizePathKey(target);
         auto found = entries.countUntil!(e => normalizePathKey(e.path) == key || e.path.toLower == target.toLower);
         if (found != -1) oldIdx = cast(size_t) found;
     }
 
-    if (oldIdx >= entries.length || targetIdx >= entries.length) {
-        writeln("Error: Invalid indices.");
+    if (oldIdx >= entries.length || targetIdx >= entries.length)
+    {
+        writeln(boldRed("Error:") ~ " Invalid indices.");
         return;
     }
 
@@ -145,55 +401,65 @@ void movePath(string target, size_t newPos) {
     entries = entries.remove(oldIdx);
     entries.insertInPlace(targetIdx, item);
 
-    foreach (i, ref e; entries) {
+    foreach (i, ref e; entries)
+    {
         e.isSystem = (i < sysCount);
     }
 
-    if (setGlobalPath(entries)) {
-        writeln("Successfully moved path.");
-    } else {
-        writeln("Error: Failed to update registry.");
-    }
+    if (setGlobalPath(entries))
+        writeln(boldGreen("Successfully moved path."));
+    else
+        writeln(boldRed("Error:") ~ " Failed to update registry.");
 }
 
-int checkCommand(string cmd, bool showAll = true, bool resolveOnly = false, bool asJson = false) {
-    if (cmd == "--gui" || cmd == "gui") {
-        if (exists("pathman-gui.exe")) {
-            writeln("Launching Pathman GUI...");
+int checkCommand(string cmd, bool showAll = true, bool resolveOnly = false, bool asJson = false)
+{
+    if (cmd == "--gui" || cmd == "gui")
+    {
+        if (exists("pathman-gui.exe"))
+        {
+            writeln(boldCyan("Launching Pathman GUI..."));
             spawnProcess(["pathman-gui.exe"]);
             return 0;
-        } else {
-            writeln("Error: pathman-gui.exe not found. Ensure you have built the GUI subpackage.");
+        }
+        else
+        {
+            writeln(boldRed("Error:") ~ " pathman-gui.exe not found. Ensure you have built the GUI subpackage.");
             return 1;
         }
     }
 
     auto matches = findCommand(cmd);
 
-    if (asJson) {
+    if (asJson)
+    {
         JSONValue root = JSONValue.emptyObject;
         root["command"] = cmd;
         root["found"] = (matches.length > 0);
-        if (matches.length > 0) {
+        if (matches.length > 0)
+        {
             root["effectivePath"] = matches[0].filePath;
             root["resolvedTarget"] = matches[0].isShim ? matches[0].shimTarget : matches[0].filePath;
             root["isShim"] = matches[0].isShim;
         }
         JSONValue[] arr;
-        foreach (m; matches) {
+        foreach (m; matches)
+        {
             JSONValue o = JSONValue.emptyObject;
             o["priority"] = cast(long) m.priority;
             o["scope"] = m.isExtended ? "Extended" : (m.isSystem ? "System" : "User");
             o["filePath"] = m.filePath;
             o["truncated"] = m.truncated;
             o["isShim"] = m.isShim;
-            if (m.isShim) {
+            if (m.isShim)
+            {
                 o["shimTarget"] = m.shimTarget;
                 o["shimOwner"] = m.shimOwner;
                 o["shimPackage"] = m.shimPackage;
                 if (m.shimSourcePath.length) o["shimSourcePath"] = m.shimSourcePath;
             }
-            if (m.shadowedTargets.length > 0) {
+            if (m.shadowedTargets.length > 0)
+            {
                 JSONValue[] sh;
                 foreach (st; m.shadowedTargets) sh ~= JSONValue(st);
                 o["shadowedTargets"] = JSONValue(sh);
@@ -205,61 +471,80 @@ int checkCommand(string cmd, bool showAll = true, bool resolveOnly = false, bool
         return matches.length > 0 ? 0 : 1;
     }
 
-    if (matches.length == 0) {
+    if (matches.length == 0)
+    {
         if (!resolveOnly)
-            writefln("No executable found for '%s' in any PATH or extended directory.", cmd);
+            writefln("%s No executable found for '%s' in any PATH or extended directory.", boldYellow("[not found]"), bold(cmd));
         return 1;
     }
 
-    if (resolveOnly) {
-        if (showAll) {
+    if (resolveOnly)
+    {
+        if (showAll)
+        {
             bool[string] printed;
-            foreach (m; matches) {
+            foreach (m; matches)
+            {
                 string t = m.isShim ? m.shimTarget : m.filePath;
                 auto k = t.toLower();
-                if (k !in printed) {
+                if (k !in printed)
+                {
                     printed[k] = true;
                     writeln(t);
                 }
             }
-        } else {
+        }
+        else
+        {
             writeln(matches[0].isShim ? matches[0].shimTarget : matches[0].filePath);
         }
         return 0;
     }
 
-    writeln("Priority | Scope    | State     | Path / Shim Target");
-    writeln("---------|----------|-----------|-------------------------------------------------------");
-    foreach (idx, match; matches) {
+    writeln(boldWhite("Priority | Scope    | State     | Path / Shim Target"));
+    writeln(dim("---------|----------|-----------|-------------------------------------------------------"));
+    foreach (idx, match; matches)
+    {
         if (!showAll && idx > 0) break;
-        string scopeStr = match.isExtended ? "Extended" : (match.isSystem ? "System  " : "User    ");
-        string stateStr = match.truncated ? "TRUNCATED" : "live     ";
-        writef("%8d | %s | %s | %s\n", match.priority, scopeStr, stateStr, match.filePath);
-        if (match.isShim) {
-            writef("         |          | shim ->   | %s [owner=%s%s]\n",
-                match.shimTarget,
+        string scopeStr = match.isExtended ? magenta("Extended") : (match.isSystem ? cyan("System  ") : green("User    "));
+        string stateStr = match.truncated ? boldRed("TRUNCATED") : boldGreen("live     ");
+        string pathStr = idx == 0 ? boldWhite(match.filePath) : match.filePath;
+        writef("%s | %s | %s | %s\n", bold(format("%8d", match.priority)), scopeStr, stateStr, pathStr);
+        if (match.isShim)
+        {
+            string meta = format("[owner=%s%s]",
                 match.shimOwner.length ? match.shimOwner : "unknown",
                 match.shimPackage.length ? (" pkg=" ~ match.shimPackage) : "");
-            foreach (st; match.shadowedTargets) {
-                writef("         |          | shadow    | %s\n", st);
+            writef("         |          | %s | %s %s\n",
+                boldCyan("shim ->  "),
+                cyan(match.shimTarget),
+                dim(meta));
+            foreach (st; match.shadowedTargets)
+            {
+                writef("         |          | %s | %s\n", yellow("shadow   "), dim(st));
             }
         }
     }
 
     auto profiles = loadProfiles();
-    foreach (p; profiles) {
-        if (p.name == "windows" && p.runAdvice != "") {
-            writefln("\nSuggestion: %s", p.runAdvice);
+    foreach (p; profiles)
+    {
+        if (p.name == "windows" && p.runAdvice != "")
+        {
+            writeln();
+            writeln(dim("Suggestion: " ~ p.runAdvice));
         }
     }
     return 0;
 }
 
-private ExtendSyncOptions parseExtendOptions(string[] args, out bool asJson, out uint pollSeconds, out string[] positional) {
+private ExtendSyncOptions parseExtendOptions(string[] args, out bool asJson, out uint pollSeconds, out string[] positional)
+{
     ExtendSyncOptions opts;
     asJson = false;
     pollSeconds = 30;
-    foreach (a; args) {
+    foreach (a; args)
+    {
         if (a.startsWith("--mode=")) opts.mode = parseExtendMode(a["--mode=".length .. $]);
         else if (a.startsWith("--threshold=")) opts.threshold = a["--threshold=".length .. $].to!size_t;
         else if (a.startsWith("--scope=")) opts.scope_ = parseShimScope(a["--scope=".length .. $]);
@@ -279,8 +564,10 @@ private ExtendSyncOptions parseExtendOptions(string[] args, out bool asJson, out
     return opts;
 }
 
-int cmdExtend(string[] args) {
-    if (args.length == 0) {
+int cmdExtend(string[] args)
+{
+    if (args.length == 0)
+    {
         showHelp("extend");
         return 2;
     }
@@ -290,55 +577,70 @@ int cmdExtend(string[] args) {
     string[] pos;
     auto opts = parseExtendOptions(args[1 .. $], asJson, pollSeconds, pos);
 
-    if (sub == "sync") {
+    if (sub == "sync")
+    {
         auto rep = syncAutoShims(opts);
-        if (asJson) {
+        if (asJson)
+        {
             writeln(reportToJson(rep).toPrettyString());
             return rep.pathResult.ok ? 0 : 1;
         }
-        writefln("Pathman Extend Sync (%s mode, threshold=%d chars)", rep.mode, rep.threshold);
-        writefln("  Base shim dir : %s", rep.baseShimDir);
-        writefln("  Auto shim dir : %s", rep.autoShimDir);
-        writefln("  PATH priority : %s", rep.pathResult.message);
-        writefln("  Sources       : %d overflowed PATH dirs | %d extended dirs (combined PATH=%d chars)",
-            rep.overflowedDirCount, rep.extendedDirCount, rep.combinedPathLength);
-        writefln("  Shims         : %d active (+%d created, ~%d updated, =%d unchanged, -%d removed, %d foreign skipped)",
-            rep.plannedCount, rep.created, rep.updated, rep.unchanged, rep.removed, rep.skippedForeign);
-        if (rep.duplicates.length > 0) {
-            writefln("  Duplicates    : %d skipped/shadowed (run `pathman extend conflicts` to inspect)", rep.duplicates.length);
+        writeln(boldCyan(format("Pathman Extend Sync (%s mode, threshold=%d chars)", rep.mode, rep.threshold)));
+        writeln("  Base shim dir : " ~ cyan(rep.baseShimDir));
+        writeln("  Auto shim dir : " ~ cyan(rep.autoShimDir));
+        writeln("  PATH priority : " ~ (rep.pathResult.ok ? boldGreen(rep.pathResult.message) : boldRed(rep.pathResult.message)));
+        writeln(format("  Sources       : %s overflowed PATH dirs | %s extended dirs (combined PATH=%d chars)",
+            bold(rep.overflowedDirCount.to!string), bold(rep.extendedDirCount.to!string), rep.combinedPathLength));
+        writeln(format("  Shims         : %s active (%s created, %s updated, %s unchanged, %s removed, %d foreign skipped)",
+            boldWhite(rep.plannedCount.to!string),
+            green("+" ~ rep.created.to!string),
+            cyan("~" ~ rep.updated.to!string),
+            dim("=" ~ rep.unchanged.to!string),
+            yellow("-" ~ rep.removed.to!string),
+            rep.skippedForeign));
+        if (rep.duplicates.length > 0)
+        {
+            writeln("  Duplicates    : " ~ boldYellow(rep.duplicates.length.to!string ~ " skipped/shadowed") ~ dim(" (run `path extend conflicts` to inspect)"));
         }
-        foreach (w; rep.warnings) {
-            writefln("  [WARN] %s", w);
+        foreach (w; rep.warnings)
+        {
+            writeln("  " ~ boldYellow("[WARN]") ~ " " ~ w);
         }
         return rep.pathResult.ok ? 0 : 1;
     }
 
-    if (sub == "watch") {
+    if (sub == "watch")
+    {
         watchExtendLoop(opts, pollSeconds);
         return 0;
     }
 
-    if (sub == "add") {
-        if (pos.length == 0) {
-            stderr.writeln("Usage: pathman extend add <dir>");
+    if (sub == "add")
+    {
+        if (pos.length == 0)
+        {
+            stderr.writeln("Usage: path extend add <dir>");
             return 2;
         }
-        writeln(addExtendedDir(pos[0]));
-        writeln("Run `pathman extend sync` to materialize shims in <shim-dir>\\auto.");
+        writeln(boldGreen(addExtendedDir(pos[0])));
+        writeln(dim("Run `path extend sync` to materialize shims in <shim-dir>\\auto."));
         return 0;
     }
 
-    if (sub == "remove") {
-        if (pos.length == 0) {
-            stderr.writeln("Usage: pathman extend remove <dir>");
+    if (sub == "remove")
+    {
+        if (pos.length == 0)
+        {
+            stderr.writeln("Usage: path extend remove <dir>");
             return 2;
         }
-        writeln(removeExtendedDir(pos[0]));
-        writeln("Run `pathman extend sync` to prune removed shims from <shim-dir>\\auto.");
+        writeln(boldYellow(removeExtendedDir(pos[0])));
+        writeln(dim("Run `path extend sync` to prune removed shims from <shim-dir>\\auto."));
         return 0;
     }
 
-    if (sub == "list") {
+    if (sub == "list")
+    {
         auto extDirs = loadExtendedDirs();
         size_t combinedLen = 0;
         auto classified = classifyPathEntries(
@@ -350,71 +652,80 @@ int cmdExtend(string[] args) {
             canonicalAutoShimDir(opts.scope_, opts.shimDirOverride),
             combinedLen
         );
-        writeln("Configured Extended Directories (not added to Registry PATH):");
-        if (extDirs.length == 0) {
-            writeln("  (none — add one with `pathman extend add <dir>`)");
-        } else {
-            foreach (d; extDirs)
-                writefln("  - %s", d);
-        }
-        writefln("\nOverflowed Registry PATH Directories (threshold=%d chars, combined=%d chars):", opts.threshold, combinedLen);
+        writeln(boldWhite("Configured Extended Directories (not added to Registry PATH):"));
+        if (extDirs.length == 0)
+            writeln(dim("  (none — add one with `path extend add <dir>`)"));
+        else
+            foreach (d; extDirs) writeln("  - " ~ cyan(d));
+
+        writeln();
+        writeln(boldWhite(format("Overflowed Registry PATH Directories (threshold=%d chars, combined=%d chars):", opts.threshold, combinedLen)));
         size_t overCount = 0;
-        foreach (d; classified) {
-            if (d.isOverflowed && !d.isExtended && !d.isShimDir && !d.isSystemRoot) {
+        foreach (d; classified)
+        {
+            if (d.isOverflowed && !d.isExtended && !d.isShimDir && !d.isSystemRoot)
+            {
                 overCount++;
-                writefln("  [%3d] offset %4d..%4d (%s%s) %s",
-                    d.priority, d.startOffset, d.endOffset,
-                    d.isSystem ? "System" : "User",
-                    d.missingFromProcess ? ", DROPPED" : "",
-                    d.expandedPath);
+                string scopeTag = d.isSystem ? cyan("System") : green("User");
+                string dropTag = d.missingFromProcess ? boldRed(", DROPPED") : "";
+                writefln("  [%s] offset %4d..%4d (%s%s) %s",
+                    bold(format("%3d", d.priority)), d.startOffset, d.endOffset,
+                    scopeTag, dropTag, d.expandedPath);
             }
         }
         if (overCount == 0)
-            writeln("  (none currently past threshold)");
+            writeln(dim("  (none currently past threshold)"));
         return 0;
     }
 
-    if (sub == "conflicts") {
-        // Compute live dry-run plan so conflict list is always fresh and non-mutating
+    if (sub == "conflicts")
+    {
         opts.dryRun = true;
         opts.noPath = true;
         auto rep = syncAutoShims(opts);
-        if (asJson) {
+        if (asJson)
+        {
             writeln(reportToJson(rep)["duplicates"].toPrettyString());
             return 0;
         }
-        if (rep.duplicates.length == 0) {
-            writeln("No duplicate or shadowed binaries detected.");
+        if (rep.duplicates.length == 0)
+        {
+            writeln(boldGreen("No duplicate or shadowed binaries detected."));
             return 0;
         }
-        writefln("Duplicate / Shadowed Binaries (%d):", rep.duplicates.length);
-        writeln("Command              | Reason             | Winner -> Skipped");
-        writeln("---------------------|--------------------|---------------------------------------------");
-        foreach (d; rep.duplicates) {
-            writefln("%-20s | %-18s | %s", d.command, d.reason, d.winnerPath);
-            writefln("%-20s | %-18s |   skipped: %s", "", "", d.skippedPath);
+        writeln(boldYellow(format("Duplicate / Shadowed Binaries (%d):", rep.duplicates.length)));
+        writeln(boldWhite("Command              | Reason             | Winner -> Skipped"));
+        writeln(dim("---------------------|--------------------|---------------------------------------------"));
+        foreach (d; rep.duplicates)
+        {
+            writefln("%s | %s | %s", bold(format("%-20s", d.command)), yellow(format("%-18s", d.reason)), green(d.winnerPath));
+            writefln("%-20s | %-18s |   %s", "", "", dim("skipped: " ~ d.skippedPath));
         }
-        writeln("\nTip: Run `pathman shim pin <cmd> <preferred-exe>` to explicitly override a duplicate in base <shim-dir>.");
+        writeln();
+        writeln(dim("Tip: Run `path shim pin <cmd> <preferred-exe>` to explicitly override a duplicate in base <shim-dir>."));
         return 0;
     }
 
-    if (sub == "clear") {
+    if (sub == "clear")
+    {
         auto removed = clearAutoShims(opts.scope_, opts.shimDirOverride, opts.dryRun);
         writefln("%s %d pathman-auto shim(s) in %s.",
-            opts.dryRun ? "[dry-run] Would remove" : "Removed",
+            opts.dryRun ? boldYellow("[dry-run] Would remove") : boldGreen("Removed"),
             removed,
-            canonicalAutoShimDir(opts.scope_, opts.shimDirOverride));
+            cyan(canonicalAutoShimDir(opts.scope_, opts.shimDirOverride)));
         return 0;
     }
 
-    stderr.writeln("Unknown extend subcommand: ", sub);
+    stderr.writeln(boldRed("Unknown extend subcommand: ", true), sub);
     showHelp("extend");
     return 2;
 }
 
-int cmdShim(string[] args) {
-    if (args.length == 0) {
-        stderr.writeln("Usage: pathman shim <ensure-path|pin> [args...]");
+int cmdShim(string[] args)
+{
+    if (args.length == 0)
+    {
+        stderr.writeln("Usage: path shim <ensure-path|pin> [args...]");
         return 2;
     }
     string sub = args[0].toLower();
@@ -424,7 +735,8 @@ int cmdShim(string[] args) {
     bool force = false;
     bool dryRun = false;
     string[] pos;
-    foreach (a; args[1 .. $]) {
+    foreach (a; args[1 .. $])
+    {
         if (a.startsWith("--scope=")) scope_ = parseShimScope(a["--scope=".length .. $]);
         else if (a.startsWith("--dir=")) dirOverride = a["--dir=".length .. $];
         else if (a.startsWith("--stub=")) stubOverride = a["--stub=".length .. $];
@@ -433,22 +745,80 @@ int cmdShim(string[] args) {
         else pos ~= a;
     }
 
-    if (sub == "ensure-path") {
+    if (sub == "ensure-path")
+    {
         auto baseDir = canonicalShimDir(scope_, dirOverride);
         auto autoDir = canonicalAutoShimDir(scope_, dirOverride);
         auto res = ensureShimDirsAtTop(baseDir, autoDir, scope_ == ShimScope.machine, dryRun);
-        writeln(res.message);
+        writeln(res.ok ? boldGreen(res.message) : boldRed(res.message));
         return res.ok ? 0 : 1;
     }
-    if (sub == "pin") {
-        if (pos.length < 2) {
-            stderr.writeln("Usage: pathman shim pin <command> <target-exe> [--scope=user|machine] [--force]");
+    if (sub == "pin")
+    {
+        if (pos.length < 2)
+        {
+            stderr.writeln("Usage: path shim pin <command> <target-exe> [--scope=user|machine] [--force]");
             return 2;
         }
-        writeln(pinManualShim(pos[0], pos[1], scope_, dirOverride, stubOverride, force));
+        writeln(boldGreen(pinManualShim(pos[0], pos[1], scope_, dirOverride, stubOverride, force)));
         return 0;
     }
 
-    stderr.writeln("Unknown shim subcommand: ", sub);
+    stderr.writeln(boldRed("Unknown shim subcommand: ", true), sub);
+    return 2;
+}
+
+int cmdWherePatch(string[] args)
+{
+    if (args.length == 0)
+    {
+        showHelp("where-patch");
+        return 2;
+    }
+    string sub = args[0].toLower();
+    bool includeMachine = args.canFind("--machine") || args.canFind("--system");
+
+    if (sub == "status")
+    {
+        auto st = getWherePatchStatus();
+        writeln(boldCyan("Pathman PowerShell / `where.exe` Patch Status"));
+        writeln("  Windows PowerShell 5.1 : " ~ (st.ps51Patched ? boldGreen("PATCHED") : boldYellow("not patched")) ~ dim(" (" ~ st.ps51ProfilePath ~ ")"));
+        writeln("  PowerShell 7 (pwsh)    : " ~ (st.pwsh7Patched ? boldGreen("PATCHED") : boldYellow("not patched")) ~ dim(" (" ~ st.pwsh7ProfilePath ~ ")"));
+        writeln("  Cross-shell where.exe  : " ~ (st.machineWhereInstalled ? boldGreen("INSTALLED") : dim("not installed (optional --machine)")) ~ dim(" (" ~ st.machineWherePath ~ ")"));
+        writeln("  One-time modal notice  : " ~ (st.noticeDismissed ? dim("dismissed (`where-patch reset-notice` to re-enable)") : boldCyan("active (will show on `where.exe <token>`)")));
+        return 0;
+    }
+    if (sub == "install")
+    {
+        auto r = installWherePatch(includeMachine);
+        foreach (p; r.updatedProfiles)
+            writeln(boldGreen("[OK]") ~ " Patched PowerShell profile: " ~ cyan(p));
+        if (includeMachine)
+            writeln((r.machineInstalled ? boldGreen("[OK] ") : boldYellow("[WARN] ")) ~ r.machineMessage);
+        writeln(dim("Open a new PowerShell / pwsh terminal to use `where <command>` natively (pipeline `| where { ... }` still works!)."));
+        return (!includeMachine || r.machineInstalled) ? 0 : 1;
+    }
+    if (sub == "uninstall")
+    {
+        auto notes = uninstallWherePatch(includeMachine);
+        if (notes.length == 0)
+            writeln(dim("No Pathman where-patch entries found."));
+        else
+            foreach (n; notes) writeln(boldYellow("[removed] ") ~ n);
+        return 0;
+    }
+    if (sub == "reset-notice")
+    {
+        resetWhereNoticeDismissed();
+        writeln(boldGreen("Reset where.exe notice flag — modal dialog will show again on the next `where.exe <token>` call."));
+        return 0;
+    }
+    if (sub == "test-notice")
+    {
+        return showWhereNoticeDialog(true);
+    }
+
+    stderr.writeln(boldRed("Unknown where-patch subcommand: ", true), sub);
+    showHelp("where-patch");
     return 2;
 }

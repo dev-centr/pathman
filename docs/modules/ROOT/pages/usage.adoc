@@ -1,39 +1,57 @@
 = Pathman Usage Guide
 :description: Command-line reference for managing your Windows PATH.
 
-== The `pathman` CLI
+== The `path` vs. `pathman` CLI
 
-`pathman` is intended to be the primary interface for modifying the PATH.
+Use **`path`** as the primary everyday command in PowerShell, `pwsh`, and Git Bash, and run bare **`pathman`** anytime for the colorized welcome screen and core feature overview.
+In environments where `path` is reserved or shadowed (such as `cmd.exe`, Nushell, or if Windows ever introduces a conflicting `path` executable), Pathman detects the block automatically and switches all help and examples to **`pathman`**.
 
 === Viewing the PATH
-[source,bash]
+[source,powershell]
 ----
-pathman view
+path view
+path status
 ----
 Lists all entries from both System (HKLM) and User (HKCU) scopes, merged and prioritized (1 is highest priority).
 
 === Adding Entries
-[source,bash]
+[source,powershell]
 ----
-pathman add C:\my\bin
-pathman add C:\tools\bin --system
+path add C:\my\bin
+path add C:\tools\bin --system
 ----
 Default scope is **User**. Use `--system` to add to the System PATH (requires elevation).
 
 === Removing Entries
-[source,bash]
+[source,powershell]
 ----
-pathman remove C:\my\bin
-pathman remove 5
+path remove C:\my\bin
+path remove 5
 ----
-Remove by exact string match or by the 1-based index from `pathman view`.
+Remove by exact string match or by the 1-based index from `path view`.
 
 === Moving Entries (Priority management)
-[source,bash]
+[source,powershell]
 ----
-pathman move 10 1
+path move 10 1
 ----
-Moves the entry at index 10 to index 1. If an entry is moved across the boundary between User and System entries, `pathman` handles the promotion or demotion automatically.
+Moves the entry at index 10 to index 1. If an entry is moved across the boundary between User and System entries, Pathman handles the promotion or demotion automatically.
+
+=== Fixing PowerShell's `where` Alias (`path where-patch`)
+[source,powershell]
+----
+# Patch Windows PowerShell 5.1 & PowerShell 7 (pwsh) profiles
+path where-patch install
+
+# Optional (elevated): also install a cross-shell %ProgramData%\osh\bin\where.exe wrapper
+path where-patch install --machine
+
+# Inspect status or re-enable the one-time where.exe modal tip
+path where-patch status
+path where-patch reset-notice
+----
+
+The PowerShell patch removes Microsoft's `Alias:where -> Where-Object` collision and installs a pipeline-aware `where` function: `<items> | where { ... }` still forwards to `Where-Object`, while `where <pattern>` resolves executables directly. Calling `where.exe <pattern>` triggers a detached, non-blocking modal dialog (with "Never show me this again" and "That's so cool!") without ever interrupting stdout piping.
 
 == The `path` / `pathman which` Command (Shim-Aware Querying)
 

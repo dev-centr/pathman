@@ -1,17 +1,26 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Install DevCentr Pathman and register `pathman` + `path` via OpenShellOrg CLI Shims (SH-1..SH-17).
+  Install DevCentr Pathman, register `pathman` + `path` via OpenShellOrg CLI Shims,
+  patch PowerShell's broken `where` alias, and launch a fresh terminal showing the welcome guide.
 
 .DESCRIPTION
-  - Copies pathman.exe, path.exe, osh-shim.exe, profiles.sdl, LICENSE, and register-osh-shim.ps1
-    into the private install prefix (default: %LOCALAPPDATA%\Programs\DevCentr\Pathman).
+  - Copies pathman.exe, path.exe, osh-shim.exe, pathman-where.exe, profiles.sdl, LICENSE,
+    and register-osh-shim.ps1 into the private install prefix
+    (default: %LOCALAPPDATA%\Programs\DevCentr\Pathman).
   - Detects and removes any legacy per-app Pathman PATH entry from Registry PATH.
   - Registers `pathman` and `path` in the canonical shim directory (%USERPROFILE%\.local\bin
     for User scope, %ProgramData%\osh\bin for Machine scope).
   - Detects and corrects unprioritized base and `auto` shim directories in Registry PATH
-    so they are always placed at positions 0 and 1 (highest priority) and never truncated.
+    so they sit at positions 0 and 1 (highest priority) and never get truncated.
   - Runs `pathman extend sync` (unless -SkipExtend) to auto-shim overflowed PATH binaries.
+  - Patches Windows PowerShell 5.1 and PowerShell 7 (`pwsh`) profiles so `where <cmd>`
+    resolves executables natively while preserving `<items> | where { ... }` pipelines
+    (unless -SkipWherePatch). Pass -MachineWhereHook (or elevated -Scope Machine) to also
+    install the cross-shell `%ProgramData%\osh\bin\where.exe` wrapper.
+  - Opens a new interactive terminal window running `pathman` so you immediately see the
+    colorized welcome screen, feature axes, and `path` shortcut guidance in a refreshed shell
+    (unless -NoLaunch or CI=true).
 #>
 [CmdletBinding()]
 param(
@@ -20,6 +29,9 @@ param(
     [string] $Scope = "User",
     [switch] $SkipPath,
     [switch] $SkipExtend,
+    [switch] $SkipWherePatch,
+    [switch] $MachineWhereHook,
+    [switch] $NoLaunch,
     [string] $StubExe = ""
 )
 
@@ -70,9 +82,17 @@ function Remove-LegacyPathEntry([string]$Dir, [string]$TargetScope) {
     } catch { }
 }
 
+function Copy-IfDifferent([string]$Src, [string]$Dst) {
+    if (-not $Src) { return }
+    if ($Src.ToLowerInvariant() -ne [IO.Path]::GetFullPath($Dst).ToLowerInvariant()) {
+        Copy-Item -LiteralPath $Src -Destination $Dst -Force
+    }
+}
+
 $pathmanSrc = Find-File "pathman.exe"
 if (-not $pathmanSrc) { throw "pathman.exe not found next to install.ps1, repo root, or cwd." }
 $pathSrc = Find-File "path.exe"
+$whereWrapSrc = Find-File "pathman-where.exe"
 $stubSrc = if ($StubExe -and (Test-Path -LiteralPath $StubExe)) { (Resolve-Path $StubExe).Path } else { Find-File "osh-shim.exe" }
 if (-not $stubSrc) { throw "osh-shim.exe dispatcher stub not found (SH-3)." }
 $regSrc = Find-File "register-osh-shim.ps1"
@@ -80,33 +100,19 @@ if (-not $regSrc) { throw "register-osh-shim.ps1 not found next to install.ps1."
 
 New-Item -ItemType Directory -Force -Path $Prefix | Out-Null
 $installedPathman = Join-Path $Prefix "pathman.exe"
-if ($pathmanSrc.ToLowerInvariant() -ne [IO.Path]::GetFullPath($installedPathman).ToLowerInvariant()) {
-    Copy-Item -LiteralPath $pathmanSrc -Destination $installedPathman -Force
-}
-
 $installedPath = Join-Path $Prefix "path.exe"
-if ($pathSrc -and ($pathSrc.ToLowerInvariant() -ne [IO.Path]::GetFullPath($installedPath).ToLowerInvariant())) {
-    Copy-Item -LiteralPath $pathSrc -Destination $installedPath -Force
-}
-
 $installedStub = Join-Path $Prefix "osh-shim.exe"
-if ($stubSrc.ToLowerInvariant() -ne [IO.Path]::GetFullPath($installedStub).ToLowerInvariant()) {
-    Copy-Item -LiteralPath $stubSrc -Destination $installedStub -Force
-}
-
 $installedReg = Join-Path $Prefix "register-osh-shim.ps1"
-if ($regSrc.ToLowerInvariant() -ne [IO.Path]::GetFullPath($installedReg).ToLowerInvariant()) {
-    Copy-Item -LiteralPath $regSrc -Destination $installedReg -Force
-}
+$installedWhereWrap = Join-Path $Prefix "pathman-where.exe"
+
+Copy-IfDifferent $pathmanSrc $installedPathman
+Copy-IfDifferent $pathSrc $installedPath
+Copy-IfDifferent $stubSrc $installedStub
+Copy-IfDifferent $regSrc $installedReg
+Copy-IfDifferent $whereWrapSrc $installedWhereWrap
 
 foreach ($extra in @("profiles.sdl", "LICENSE")) {
-    $src = Find-File $extra
-    if ($src) {
-        $dst = Join-Path $Prefix $extra
-        if ($src.ToLowerInvariant() -ne [IO.Path]::GetFullPath($dst).ToLowerInvariant()) {
-            Copy-Item -LiteralPath $src -Destination $dst -Force
-        }
-    }
+    Copy-IfDifferent (Find-File $extra) (Join-Path $Prefix $extra)
 }
 
 $uninstall = Join-Path $Prefix "uninstall.ps1"
@@ -115,13 +121,19 @@ $uninstallBody = @(
     '$ErrorActionPreference = "Stop"',
     '$Prefix = Split-Path -Parent $MyInvocation.MyCommand.Path',
     "`$shimScope = '$shimScope'",
+    '$pm = Join-Path $Prefix "pathman.exe"',
+    'if (Test-Path -LiteralPath $pm) {',
+    '    $wpArgs = @("where-patch", "uninstall")',
+    '    if ($shimScope -eq "Machine") { $wpArgs += "--machine" }',
+    '    try { & $pm @wpArgs } catch { }',
+    '}',
     '$reg = Join-Path $Prefix "register-osh-shim.ps1"',
     'if (Test-Path -LiteralPath $reg) {',
     '    & $reg -Action Unregister -Command "pathman" -Owner "pathman" -Scope $shimScope',
     '    & $reg -Action Unregister -Command "path" -Owner "pathman" -Scope $shimScope',
     '}',
     'Remove-Item -LiteralPath $Prefix -Recurse -Force',
-    'Write-Host "Removed $Prefix and unregistered pathman/path CLI shims."'
+    'Write-Host "Removed $Prefix, unregistered pathman/path CLI shims, and cleaned where-patch."'
 ) -join "`n"
 [IO.File]::WriteAllText($uninstall, $uninstallBody + "`n", [Text.UTF8Encoding]::new($false))
 
@@ -147,5 +159,32 @@ if (-not $SkipExtend) {
     & $installedPathman @syncArgs
 }
 
+if (-not $SkipWherePatch) {
+    $wpArgs = @("where-patch", "install")
+    if ($MachineWhereHook -or ($shimScope -eq "Machine")) {
+        $wpArgs += "--machine"
+    }
+    & $installedPathman @wpArgs
+}
+
 Write-Host "Installed Pathman to $Prefix"
-& $installedPathman status
+
+# Open a fresh interactive terminal running `pathman` (welcome + core feature axes + `path` guidance)
+$isInteractive = [Environment]::UserInteractive -and ($env:CI -ne "true") -and (-not $NoLaunch)
+if ($isInteractive) {
+    $shellExe = (Get-Command pwsh.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1)
+    if (-not $shellExe) {
+        $shellExe = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+    }
+    $wt = (Get-Command wt.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1)
+    try {
+        if ($wt) {
+            Start-Process -FilePath $wt -ArgumentList @("--title", "Pathman Welcome", $shellExe, "-NoExit", "-Command", "pathman")
+        } else {
+            Start-Process -FilePath $shellExe -ArgumentList @("-NoExit", "-Command", "pathman")
+        }
+    } catch {
+        Write-Warning "Could not launch welcome terminal automatically: $_"
+        & $installedPathman
+    }
+}

@@ -19,12 +19,13 @@ jobs:
         with:
           compiler: ldc-latest
 
-      - name: Build pure Pathman CLI & immutable osh-shim dispatcher (zero hook DLL)
+      - name: Build pure Pathman CLI, immutable osh-shim dispatcher & where-wrapper (zero hook DLL)
         shell: pwsh
         run: |
           dub build -c pathman --compiler=ldc2 --build=release
           dub build -c path --compiler=ldc2 --build=release
           dub build -c osh-shim --compiler=ldc2 --build=release
+          dub build -c where-wrapper --compiler=ldc2 --build=release
 
       - name: Build standalone Explorer PATH Fix (DLL + CLI) & run disposable host test
         shell: pwsh
@@ -42,7 +43,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist/pathman, dist/explorer-path-fix | Out-Null
 
           # Package 1: DevCentr.Pathman (pure Registry CLI + static osh-shim dispatcher + installer — no Explorer hook DLL)
-          Copy-Item pathman.exe, path.exe, osh-shim.exe, profiles.sdl, LICENSE, packaging/install.ps1, packaging/register-osh-shim.ps1 dist/pathman/
+          Copy-Item pathman.exe, path.exe, osh-shim.exe, pathman-where.exe, profiles.sdl, LICENSE, packaging/install.ps1, packaging/register-osh-shim.ps1 dist/pathman/
           Compress-Archive -Path dist/pathman/* -DestinationPath "dist/pathman-$ver-windows-x64.zip" -Force
 
           # Package 2: DevCentr.ExplorerPathFix (minimal 2-file standalone Explorer hook)

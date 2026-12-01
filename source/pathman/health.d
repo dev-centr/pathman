@@ -2,6 +2,8 @@ module pathman.health;
 
 import pathman.registry;
 import pathman.shims;
+import pathman.term;
+import pathman.where_patch;
 import std.array : split;
 import std.file : exists;
 import std.format : format;
@@ -169,24 +171,39 @@ void showPathStatus(bool asJson)
             return;
         }
 
-        writefln("Pathman Live PATH Health");
-        writefln("  Registry PATH : Machine %d + User %d = %d chars (cliff: 4,094)", mRaw.length, uRaw.length, combined);
-        writefln("  Explorer Hook : not installed (install separate DevCentr.ExplorerPathFix asset to protect >4,094)");
-        writefln("  Health Counts : %d dropped User entries | %d duplicates | %d missing dirs", dropped, dupes, missing);
-        writefln("  CLI Shims     : %s (base idx=%d, auto idx=%d) | %d overflowed dirs | %d auto-shims",
-            shimTopOk ? "TOP PRIORITY OK" : "NOT AT TOP", baseIdx, autoIdx, overflowedDirs, autoShimCount);
+        auto wp = getWherePatchStatus();
+        writeln(boldCyan("Pathman Live PATH Health"));
+        writefln("  Registry PATH : Machine %s + User %s = %s chars (cliff: 4,094)",
+            bold(format("%d", mRaw.length)), bold(format("%d", uRaw.length)),
+            combined >= 3500 ? boldYellow(format("%d", combined)) : boldGreen(format("%d", combined)));
+        writeln("  Explorer Hook : " ~ dim("not installed (install separate DevCentr.ExplorerPathFix asset to protect >4,094)"));
+        writefln("  Health Counts : %s dropped User entries | %d duplicates | %d missing dirs",
+            dropped > 0 ? boldRed(format("%d", dropped)) : boldGreen("0"), dupes, missing);
+        writefln("  CLI Shims     : %s (base idx=%d, auto idx=%d) | %d overflowed dirs | %s auto-shims",
+            shimTopOk ? boldGreen("TOP PRIORITY OK") : boldYellow("NOT AT TOP"),
+            baseIdx, autoIdx, overflowedDirs, boldCyan(format("%d", autoShimCount)));
+        writeln("  PS `where`    : " ~ ((wp.ps51Patched || wp.pwsh7Patched)
+            ? boldGreen("PATCHED") ~ dim(format(" (PS 5.1=%s, pwsh 7=%s, machine where.exe=%s)",
+                wp.ps51Patched ? "yes" : "no", wp.pwsh7Patched ? "yes" : "no", wp.machineWhereInstalled ? "yes" : "no"))
+            : boldYellow("unpatched") ~ dim(" (run `path where-patch install`)")));
         if (warns.length > 0)
         {
-            writeln("\nWarnings & Edge Cases:");
+            writeln();
+            writeln(boldWhite("Warnings & Edge Cases:"));
             foreach (w; warns)
             {
-                writefln("  [%s] %s (%s)", w["severity"].str, w["title"].str, w["code"].str);
-                writefln("      Action: %s", w["action"].str);
+                string sev = w["severity"].str;
+                string badge = sev == "critical" ? boldRed("[critical]")
+                    : sev == "warning" ? boldYellow("[warning]")
+                    : cyan("[info]");
+                writefln("  %s %s %s", badge, w["title"].str, dim("(" ~ w["code"].str ~ ")"));
+                writeln("      " ~ dim("Action: ") ~ w["action"].str);
             }
         }
         else
         {
-            writeln("\nNo PATH truncation edge cases detected.");
+            writeln();
+            writeln(boldGreen("No PATH truncation edge cases detected."));
         }
     }
     else

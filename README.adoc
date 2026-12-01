@@ -14,45 +14,56 @@ See link:https://docs.devcentr.org/general-knowledge/reference/windows-path-trun
 
 == Quick Start
 
+In PowerShell, `pwsh`, and Git Bash, **`path`** is your primary interactive command (while **`pathman`** always works everywhere — including `cmd.exe`, Nushell, scripts, and if Windows ever reserves `path` — and running bare `pathman` displays the welcome screen & core feature axes).
+
 [source,powershell]
 ----
-# Install pathman + path via OpenShellOrg CLI Shims, auto-repair unprioritized shim PATH entries, and sync overflowed bins
+# Install pathman + path via OpenShellOrg CLI Shims, auto-repair unprioritized shim PATH entries,
+# patch PowerShell's broken `where` alias, sync overflowed bins, and open a welcome terminal
 .\packaging\install.ps1
 
+# Show the colorized welcome screen & core feature axes
+pathman
+
 # Inspect live PATH health, headroom to 4,094 chars, shim top-of-PATH priority, and Explorer hook status
-pathman status
-pathman status --json
+path status
+path status --json
 
 # Auto-shim binaries from overflowed PATH dirs into %USERPROFILE%\.local\bin\auto
 # and place %USERPROFILE%\.local\bin + \auto at the highest priority (indices 0 & 1) of PATH
-pathman extend sync
-pathman extend conflicts
+path extend sync
+path extend conflicts
 
 # Watch Registry PATH (SH-13) + directory mtimes so overflowed binaries stay synced automatically
-pathman extend watch
+path extend watch
 
 # Extend PATH with extra directories WITHOUT adding them to Registry PATH
-pathman extend add C:\tools\custom\bin
-pathman extend sync
+path extend add C:\tools\custom\bin
+path extend sync
 
 # Shim-aware command lookup (dereferences .shim.kdl manifests, flags truncated entries & shadows)
-pathman which rg
-pathman which --resolve rg
+path which rg
+path which --resolve rg
 path -- node
 
+# Fix PowerShell / pwsh `where <cmd>` (preserving `| where { ... }` pipelines)
+path where-patch install
+path where-patch status
+
 # View, add, reorder, or pin shims
-pathman view
-pathman shim ensure-path
-pathman shim pin rg C:\tools\rg\rg.exe
+path view
+path shim ensure-path
+path shim pin rg C:\tools\rg\rg.exe
 ----
 
 == Build & Verify
 
 [source,powershell]
 ----
-# Core Pathman CLI + immutable osh-shim dispatcher
+# Core Pathman CLI + immutable osh-shim dispatcher + cross-shell where.exe wrapper
 dub test -c pathman --compiler=ldc2
 dub build -c osh-shim --compiler=ldc2 --build=release
+dub build -c where-wrapper --compiler=ldc2 --build=release
 dub build -c pathman --compiler=ldc2 --build=release
 dub build -c path --compiler=ldc2 --build=release
 
