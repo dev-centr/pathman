@@ -28,6 +28,12 @@ jobs:
           dub build -c osh-shim --compiler=ldc2 --build=release
           dub build -c where-wrapper --compiler=ldc2 --build=release
 
+      - name: Build Pathman GUI (D + dui + dew, separate release artifact) & run headless smoke test
+        shell: pwsh
+        run: |
+          dub build pathman:gui --compiler=ldc2 --build=release
+          .\pathman-gui.exe --headless-test
+
       - name: Build standalone Explorer PATH Fix (DLL + CLI) & run disposable host test
         shell: pwsh
         run: |
@@ -36,18 +42,22 @@ jobs:
           dub test :explorer-fix --compiler=ldc2
           dub build :explorer-fix --compiler=ldc2 --build=release
 
-      - name: Package TWO isolated release ZIPs (keeps AV/SmartScreen blast radius separate)
+      - name: Package THREE isolated release ZIPs (CLI, GUI, and Explorer hook kept separate)
         shell: pwsh
         run: |
           $ver = "${{ github.ref_name }}".TrimStart("v")
           if (-not $ver) { $ver = "dev" }
-          New-Item -ItemType Directory -Force -Path dist/pathman, dist/explorer-path-fix | Out-Null
+          New-Item -ItemType Directory -Force -Path dist/pathman, dist/pathman-gui, dist/explorer-path-fix | Out-Null
 
           # Package 1: DevCentr.Pathman (pure Registry CLI + static osh-shim dispatcher + installer — no Explorer hook DLL)
           Copy-Item pathman.exe, path.exe, osh-shim.exe, pathman-where.exe, profiles.sdl, LICENSE, packaging/install.ps1, packaging/register-osh-shim.ps1 dist/pathman/
           Compress-Archive -Path dist/pathman/* -DestinationPath "dist/pathman-$ver-windows-x64.zip" -Force
 
-          # Package 2: DevCentr.ExplorerPathFix (minimal 2-file standalone Explorer hook)
+          # Package 2: DevCentr.PathmanGui (standalone D + dui + dew desktop GUI — zero external DLLs)
+          Copy-Item pathman-gui.exe, osh-shim.exe, LICENSE, packaging/install-gui.ps1, packaging/register-osh-shim.ps1 dist/pathman-gui/
+          Compress-Archive -Path dist/pathman-gui/* -DestinationPath "dist/pathman-gui-$ver-windows-x64.zip" -Force
+
+          # Package 3: DevCentr.ExplorerPathFix (minimal 2-file standalone Explorer hook)
           Copy-Item explorer-fix/bin/explorer-path-fix.exe, explorer-fix/bin/explorer-path-fix-hook.dll, LICENSE dist/explorer-path-fix/
           Compress-Archive -Path dist/explorer-path-fix/* -DestinationPath "dist/explorer-path-fix-$ver-windows-x64.zip" -Force
 
@@ -59,4 +69,5 @@ jobs:
         with:
           files: |
             dist/pathman-*-windows-x64.zip
+            dist/pathman-gui-*-windows-x64.zip
             dist/explorer-path-fix-*-windows-x64.zip

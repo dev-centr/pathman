@@ -5,10 +5,11 @@
 
 == Separate Release Packages (Isolated AV / SmartScreen Profile)
 
-Although both tools live in one repository and share the same live status JSON contract (powering both `pathman status` and **DevCentr -> Helpers**), CI publishes **two completely separate release ZIPs and WinGet packages**:
+Although these tools live in one repository and share the same live Registry/shim core, CI publishes **three completely separate release ZIPs**:
 
-1. **`DevCentr.Pathman`** (`pathman.exe`, `path.exe`, `osh-shim.exe`, optional `pathman-gui`) — pure Registry `PATH` viewer/editor, read-only health diagnostics (`pathman status [--json]`), OpenShellOrg CLI Shim overflow extension (`pathman extend sync|watch|add|conflicts`), and shim-aware command resolution (`pathman which`). **Zero DLL injection.**
-2. **`DevCentr.ExplorerPathFix`** (`explorer-fix/`: `explorer-path-fix.exe` + `explorer-path-fix-hook.dll`) — tiny 2-file standalone Explorer un-truncator bypassing Windows 11's 4,094-character `shell32!BuildEnvironmentPath` User `PATH` drop (zero Windhawk dependency).
+1. **`DevCentr.Pathman`** (`pathman.exe`, `path.exe`, `osh-shim.exe`, `pathman-where.exe`) — pure Registry `PATH` viewer/editor, read-only health diagnostics (`path status [--json]`), OpenShellOrg CLI Shim overflow extension (`path extend sync|watch|add|conflicts`), PowerShell `where` patch, and shim-aware lookup (`path which`). **Zero DLL injection.**
+2. **`DevCentr.PathmanGui`** (`pathman-gui.exe`, `pathman:gui` subpackage) — standalone desktop GUI built in pure **D + `dui` + `dew`** with zero external DLLs (light/dark themes, live 4,094-char headroom bar, interactive PATH editor, overflow auto-shim manager, conflict pinner, PowerShell `where` patch controls, and shim-aware lookup). **Zero DLL injection.**
+3. **`DevCentr.ExplorerPathFix`** (`explorer-fix/`: `explorer-path-fix.exe` + `explorer-path-fix-hook.dll`) — tiny 2-file standalone Explorer un-truncator bypassing Windows 11's 4,094-character `shell32!BuildEnvironmentPath` User `PATH` drop (zero Windhawk dependency).
 
 See link:https://docs.devcentr.org/general-knowledge/reference/windows-path-truncation/[Windows PATH truncation] for the full OS limits table and workaround matrix, and link:https://docs.opensh.org/open-shell-org/standard-cli-shims/[OpenShellOrg CLI Shims (`SH-n`)] for the long-term O(1) `PATH` shim standard (`SH-1`–`SH-17`).
 

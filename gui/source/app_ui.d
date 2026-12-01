@@ -1,0 +1,769 @@
+/// Pathman GUI application model and views built with D + `dui` + `dew`.
+module pathman_gui.app_ui;
+
+import dui;
+import pathman.registry;
+import pathman.shims;
+import pathman.utils;
+import pathman.where_patch;
+import std.algorithm : canFind, filter, remove, sort;
+import std.array : array, insertInPlace;
+import std.file : dirEntries, exists, isDir, SpanMode;
+import std.format : format;
+import std.process : environment;
+import std.string : strip, toLower;
+
+struct AutoShimItem
+{
+    string command;
+    string realTarget;
+    string owner;
+    string sourcePath;
+}
+
+/// Complete reactive state model for the Pathman desktop GUI.
+struct PathmanGuiModel
+{
+    State!size_t activePage = State!size_t(0); // 0=Overview, 1=PATH, 2=Shims, 3=Conflicts, 4=Lookup
+    State!bool darkMode = State!bool(true);
+    State!string statusMsg = State!string("Ready");
+    State!int refreshTick = State!int(0);
+
+    // PATH Entries page
+    State!size_t pathFilterTab = State!size_t(0); // 0=All, 1=System, 2=User, 3=Overflowed, 4=Missing
+    State!string pathSearch = State!string("");
+    State!size_t selectedPathRow = State!size_t(0);
+    State!float pathScrollY = State!float(0);
+    State!string addDirText = State!string("");
+    State!bool addAsSystem = State!bool(false);
+
+    // Overflow Shims page
+    State!size_t extendModeIdx = State!size_t(0); // 0=Overflow Only, 1=All Non-System
+    State!string extDirInput = State!string("");
+    State!size_t selectedExtIdx = State!size_t(0);
+    State!string shimSearch = State!string("");
+    State!float shimScrollY = State!float(0);
+
+    // Conflicts page
+    State!size_t selectedConflictIdx = State!size_t(0);
+    State!float conflictScrollY = State!float(0);
+
+    // Command Lookup page
+    State!string lookupQuery = State!string("");
+    State!float lookupScrollY = State!float(0);
+
+    // Cached snapshots (reloaded via refreshAll)
+    PathEntry[] rawEntries;
+    ClassifiedPathDir[] classified;
+    size_t machineLen;
+    size_t userLen;
+    size_t combinedLen;
+    size_t processLen;
+    size_t droppedCount;
+    size_t duplicateDirCount;
+    size_t missingDirCount;
+    size_t overflowedDirCount;
+    ptrdiff_t shimBaseIdx = -1;
+    ptrdiff_t shimAutoIdx = -1;
+    string baseShimDir;
+    string autoShimDir;
+    string[] extendedDirs;
+    AutoShimItem[] autoShims;
+    DuplicateEntry[] conflicts;
+    WherePatchStatus whereStatus;
+    CommandMatch[] lookupResults;
+    string lastLookedUp;
+
+    DuiApp* appRef;
+
+    void bind(ref DuiApp app) @trusted
+    {
+        appRef = &app;
+        app.bind(activePage);
+        app.bind(darkMode);
+        app.bind(statusMsg);
+        app.bind(refreshTick);
+        app.bind(pathFilterTab);
+        app.bind(pathSearch);
+        app.bind(selectedPathRow);
+        app.bind(pathScrollY);
+        app.bind(addDirText);
+        app.bind(addAsSystem);
+        app.bind(extendModeIdx);
+        app.bind(extDirInput);
+        app.bind(selectedExtIdx);
+        app.bind(shimSearch);
+        app.bind(shimScrollY);
+        app.bind(selectedConflictIdx);
+        app.bind(conflictScrollY);
+        app.bind(lookupQuery);
+        app.bind(lookupScrollY);
+    }
+
+    void onScrollWheel(float deltaY) @safe
+    {
+        void adjust(ref State!float s)
+        {
+            float next = s.value + deltaY;
+            if (next < 0) next = 0;
+            s = next;
+        }
+        switch (activePage.value)
+        {
+            case 1: adjust(pathScrollY); break;
+            case 2: adjust(shimScrollY); break;
+            case 3: adjust(conflictScrollY); break;
+            case 4: adjust(lookupScrollY); break;
+            default: break;
+        }
+    }
+
+    void toggleTheme() @trusted
+    {
+        bool nextDark = !darkMode.value;
+        darkMode = nextDark;
+        if (appRef !is null)
+        {
+            appRef.theme.setMode(nextDark ? ThemeMode.dark : ThemeMode.light);
+            appRef.requestRebuild();
+        }
+    }
+
+    void refreshAll() @trusted
+    {
+        auto mRaw = readRawRegistryPath(true);
+        auto uRaw = readRawRegistryPath(false);
+        string mExp = expandEnvStrings(mRaw.value);
+        string uExp = expandEnvStrings(uRaw.value);
+        string pRaw = environment.get("PATH", "");
+
+        machineLen = mExp.length;
+        userLen = uExp.length;
+        processLen = pRaw.length;
+        rawEntries = getGlobalPath();
+        baseShimDir = canonicalShimDir(ShimScope.user);
+        autoShimDir = canonicalAutoShimDir(ShimScope.user);
+        shimBaseIdx = indexOfDirInScopePath(baseShimDir, false);
+        shimAutoIdx = indexOfDirInScopePath(autoShimDir, false);
+        extendedDirs = loadExtendedDirs();
+        whereStatus = getWherePatchStatus();
+
+        size_t comb = 0;
+        classified = classifyPathEntries(
+            rawEntries, pRaw, extendedDirs, DEFAULT_OVERFLOW_THRESHOLD,
+            baseShimDir, autoShimDir, comb
+        );
+        combinedLen = comb;
+
+        // Compute health counters
+        bool[string] procSet;
+        foreach (seg; splitPathSegments(pRaw))
+        {
+            auto k = normalizePathKey(seg);
+            if (k.length) procSet[k] = true;
+        }
+        droppedCount = 0;
+        duplicateDirCount = 0;
+        missingDirCount = 0;
+        bool[string] seen;
+        foreach (e; rawEntries)
+        {
+            auto exp = expandEnvStrings(e.path).strip();
+            auto k = normalizePathKey(e.path);
+            if (!k.length) continue;
+            if (k in seen) duplicateDirCount++;
+            else
+            {
+                seen[k] = true;
+                if (!exists(exp) || !isDir(exp)) missingDirCount++;
+            }
+            if (!e.isSystem && (k !in procSet)) droppedCount++;
+        }
+
+        overflowedDirCount = 0;
+        foreach (d; classified)
+            if (d.isOverflowed && !d.isExtended && !d.isSystemRoot && !d.isShimDir)
+                overflowedDirCount++;
+
+        // Load active auto-shims
+        autoShims = [];
+        if (exists(autoShimDir) && isDir(autoShimDir))
+        {
+            try
+            {
+                foreach (entry; dirEntries(autoShimDir, "*.shim.kdl", SpanMode.shallow))
+                {
+                    if (!entry.isFile) continue;
+                    auto m = parseShimManifestFile(entry.name);
+                    autoShims ~= AutoShimItem(m.command, effectiveRealTarget(m), m.owner, m.sourcePath);
+                }
+                autoShims.sort!((a, b) => a.command.toLower() < b.command.toLower());
+            }
+            catch (Exception) {}
+        }
+
+        // Compute live conflicts (non-mutating dry-run)
+        ExtendSyncOptions opts;
+        opts.mode = (extendModeIdx.value == 1) ? ExtendMode.all : ExtendMode.overflow;
+        opts.dryRun = true;
+        opts.noPath = true;
+        auto dryRep = syncAutoShimsWithInputs(rawEntries, pRaw, extendedDirs, opts, false);
+        conflicts = dryRep.duplicates;
+
+        refreshTick = refreshTick.value + 1;
+    }
+
+    // ---- Actions ----
+
+    void actionFixShimPriority() @trusted
+    {
+        auto res = ensureShimDirsAtTop(baseShimDir, autoShimDir, false, false);
+        statusMsg = res.message;
+        refreshAll();
+    }
+
+    void actionExtendSync() @trusted
+    {
+        try
+        {
+            ExtendSyncOptions opts;
+            opts.mode = (extendModeIdx.value == 1) ? ExtendMode.all : ExtendMode.overflow;
+            auto rep = syncAutoShims(opts);
+            statusMsg = format("Sync complete: %d active shims (+%d created, ~%d updated, -%d removed, %d duplicates skipped).",
+                rep.plannedCount, rep.created, rep.updated, rep.removed, rep.duplicates.length);
+            refreshAll();
+        }
+        catch (Exception e)
+        {
+            statusMsg = "Extend sync failed: " ~ e.msg;
+        }
+    }
+
+    void actionClearAutoShims() @trusted
+    {
+        auto removed = clearAutoShims(ShimScope.user, "", false);
+        statusMsg = format("Removed %d pathman-auto shim(s) from %s.", removed, autoShimDir);
+        refreshAll();
+    }
+
+    void actionInstallWherePatch() @trusted
+    {
+        try
+        {
+            auto r = installWherePatch(false);
+            statusMsg = format("Patched %d PowerShell profile(s) (PS 5.1 & pwsh 7). Open a new shell to use `where`!", r.updatedProfiles.length);
+            refreshAll();
+        }
+        catch (Exception e)
+        {
+            statusMsg = "where-patch install failed: " ~ e.msg;
+        }
+    }
+
+    void actionUninstallWherePatch() @trusted
+    {
+        auto notes = uninstallWherePatch(false);
+        statusMsg = notes.length ? notes[0] : "No PowerShell where-patch found.";
+        refreshAll();
+    }
+
+    void actionTestWhereNotice() @trusted
+    {
+        showWhereNoticeDialog(true);
+        whereStatus = getWherePatchStatus();
+        statusMsg = whereStatus.noticeDismissed
+            ? "Notice dialog dismissed with 'Never show me this again'."
+            : "Notice dialog shown (still active).";
+        refreshTick = refreshTick.value + 1;
+    }
+
+    private size_t[] filteredPathIndices() const @safe
+    {
+        size_t[] idxs;
+        string q = pathSearch.value.strip().toLower();
+        foreach (i, e; rawEntries)
+        {
+            if (pathFilterTab.value == 1 && !e.isSystem) continue;
+            if (pathFilterTab.value == 2 && e.isSystem) continue;
+            if (pathFilterTab.value == 3)
+            {
+                bool isOver = false;
+                foreach (d; classified)
+                {
+                    if (d.priority == i + 1 && d.isOverflowed) { isOver = true; break; }
+                }
+                if (!isOver) continue;
+            }
+            if (pathFilterTab.value == 4)
+            {
+                bool isMiss = isPathMissing(e.path);
+                if (!isMiss) continue;
+            }
+            if (q.length > 0 && !e.path.toLower().canFind(q)) continue;
+            idxs ~= i;
+        }
+        return idxs;
+    }
+
+    private bool isPathMissing(string rawPath) const @trusted
+    {
+        auto exp = expandEnvStrings(rawPath).strip();
+        return !exists(exp) || !isDir(exp);
+    }
+
+    private bool isPriorityOverflowed(size_t prio) const @safe
+    {
+        foreach (d; classified)
+            if (d.priority == prio) return d.isOverflowed;
+        return false;
+    }
+
+    void actionAddPathEntry() @trusted
+    {
+        string p = addDirText.value.strip();
+        if (!p.length) { statusMsg = "Enter a directory path to add."; return; }
+        auto entries = getGlobalPath();
+        auto key = normalizePathKey(p);
+        if (entries.canFind!(e => normalizePathKey(e.path) == key))
+        {
+            statusMsg = "Already in PATH: " ~ p;
+            return;
+        }
+        PathEntry entry = PathEntry(p, addAsSystem.value);
+        if (addAsSystem.value)
+        {
+            size_t sysEnd = entries.filter!(e => e.isSystem).array.length;
+            entries.insertInPlace(sysEnd, entry);
+        }
+        else
+        {
+            entries ~= entry;
+        }
+        if (setGlobalPath(entries))
+        {
+            addDirText = "";
+            statusMsg = "Added to " ~ (addAsSystem.value ? "System" : "User") ~ " PATH: " ~ p;
+            refreshAll();
+        }
+        else
+        {
+            statusMsg = "Failed to update Registry (elevation required for System PATH).";
+        }
+    }
+
+    void actionMoveSelected(int delta) @trusted
+    {
+        auto visible = filteredPathIndices();
+        if (selectedPathRow.value >= visible.length) return;
+        size_t origIdx = visible[selectedPathRow.value];
+        if (delta < 0 && origIdx == 0) return;
+        if (delta > 0 && origIdx + 1 >= rawEntries.length) return;
+
+        size_t targetIdx = (delta == -9999) ? 0 : cast(size_t)(cast(ptrdiff_t) origIdx + delta);
+        auto entries = getGlobalPath();
+        if (origIdx >= entries.length || targetIdx >= entries.length) return;
+
+        size_t sysCount = entries.filter!(e => e.isSystem).array.length;
+        auto item = entries[origIdx];
+        entries = entries.remove(origIdx);
+        entries.insertInPlace(targetIdx, item);
+        foreach (i, ref e; entries) e.isSystem = (i < sysCount);
+
+        if (setGlobalPath(entries))
+        {
+            if (delta == -9999) selectedPathRow = 0;
+            else if (delta < 0 && selectedPathRow.value > 0) selectedPathRow = selectedPathRow.value - 1;
+            else if (delta > 0 && selectedPathRow.value + 1 < visible.length) selectedPathRow = selectedPathRow.value + 1;
+            statusMsg = format("Moved '%s' to position #%d.", item.path, targetIdx + 1);
+            refreshAll();
+        }
+        else
+        {
+            statusMsg = "Failed to move entry (System PATH edits require elevation).";
+        }
+    }
+
+    void actionRemoveSelectedPath() @trusted
+    {
+        auto visible = filteredPathIndices();
+        if (selectedPathRow.value >= visible.length) return;
+        size_t origIdx = visible[selectedPathRow.value];
+        auto entries = getGlobalPath();
+        if (origIdx >= entries.length) return;
+        string removedPath = entries[origIdx].path;
+        entries = entries.remove(origIdx);
+        if (setGlobalPath(entries))
+        {
+            if (selectedPathRow.value > 0) selectedPathRow = selectedPathRow.value - 1;
+            statusMsg = "Removed from PATH: " ~ removedPath;
+            refreshAll();
+        }
+        else
+        {
+            statusMsg = "Failed to remove entry (System PATH edits require elevation).";
+        }
+    }
+
+    void actionAddExtendedDir() @trusted
+    {
+        string d = extDirInput.value.strip();
+        if (!d.length) { statusMsg = "Enter a directory to register as extended."; return; }
+        statusMsg = addExtendedDir(d);
+        extDirInput = "";
+        refreshAll();
+    }
+
+    void actionRemoveSelectedExtended() @trusted
+    {
+        if (selectedExtIdx.value >= extendedDirs.length) return;
+        statusMsg = removeExtendedDir(extendedDirs[selectedExtIdx.value]);
+        if (selectedExtIdx.value > 0) selectedExtIdx = selectedExtIdx.value - 1;
+        refreshAll();
+    }
+
+    void actionPinSelectedConflict() @trusted
+    {
+        if (selectedConflictIdx.value >= conflicts.length) return;
+        auto c = conflicts[selectedConflictIdx.value];
+        try
+        {
+            statusMsg = pinManualShim(c.command, c.skippedPath, ShimScope.user, "", "", true);
+            refreshAll();
+        }
+        catch (Exception e)
+        {
+            statusMsg = "Pin failed: " ~ e.msg;
+        }
+    }
+
+    void actionRunLookup() @trusted
+    {
+        string q = lookupQuery.value.strip();
+        if (!q.length) { statusMsg = "Enter a command name to look up."; return; }
+        lastLookedUp = q;
+        lookupResults = findCommand(q);
+        statusMsg = lookupResults.length > 0
+            ? format("Found %d match(es) for '%s'.", lookupResults.length, q)
+            : format("No executable found for '%s'.", q);
+        refreshTick = refreshTick.value + 1;
+    }
+
+    // ---- Views ----
+
+    Widget buildRoot(ref UiBuilder ui) @trusted
+    {
+        bool shimTopOk = (shimBaseIdx == 0 && shimAutoIdx == 1);
+        auto lenVariant = (combinedLen > 4094) ? BadgeVariant.destructive
+            : (combinedLen >= 3500) ? BadgeVariant.accent : BadgeVariant.secondary;
+
+        auto topBar = Toolbar(
+            Label("Pathman", LabelStyle.title2),
+            Badge("v0.3.0", BadgeVariant.accent),
+            Badge(format("%d / 4094 chars", combinedLen), lenVariant),
+            shimTopOk
+                ? Badge("Shims: Top Priority", BadgeVariant.secondary)
+                : Badge("Shims: Unprioritized!", BadgeVariant.destructive),
+            Spacer(),
+            StyledButton("Refresh", ButtonVariant.bordered, () { refreshAll(); statusMsg = "Refreshed live Registry PATH."; }),
+            StyledButton(darkMode.value ? "Light Theme" : "Dark Theme", ButtonVariant.plain, () { toggleTheme(); })
+        );
+
+        const(char)[][] navItems = [
+            "Overview",
+            format("PATH Entries (%d)", rawEntries.length),
+            format("Overflow Shims (%d)", autoShims.length),
+            format("Conflicts (%d)", conflicts.length),
+            "Command Lookup",
+        ];
+
+        auto sidebar = Sidebar(navItems, activePage, 200);
+
+        Widget activeContent = PageStack(
+            activePage.value,
+            buildOverviewPage(),
+            buildPathEntriesPage(),
+            buildOverflowShimsPage(),
+            buildConflictsPage(),
+            buildLookupPage()
+        );
+
+        auto bodySplit = SplitView(
+            sidebar,
+            Container(activeContent).padding(16).width(Length.percent(100)).height(Length.percent(100))
+        );
+
+        auto footer = StatusBar(
+            Label(statusMsg.value, LabelStyle.secondary),
+            Label(format("Machine %d + User %d = %d chars | %d auto-shims | %d conflicts",
+                machineLen, userLen, combinedLen, autoShims.length, conflicts.length), LabelStyle.tertiary)
+        );
+
+        return hintSurface(
+            VStack(topBar, Separator(false), bodySplit, Separator(false), footer)
+                .width(Length.percent(100))
+                .height(Length.percent(100))
+                .alignItems(AlignItems.Stretch),
+            SurfaceRole.window
+        );
+    }
+
+    private Widget buildOverviewPage() @trusted
+    {
+        float pct = cast(float) combinedLen / 4094.0f;
+        bool shimTopOk = (shimBaseIdx == 0 && shimAutoIdx == 1);
+        bool psPatched = whereStatus.ps51Patched || whereStatus.pwsh7Patched;
+
+        auto healthCard = Card(
+            CardHeader("Windows PATH Headroom (4,094-char Explorer Cliff)",
+                format("Machine: %d chars | User: %d chars | Combined: %d chars | Live Process: %d chars",
+                    machineLen, userLen, combinedLen, processLen)),
+            ProgressBar(pct, 10),
+            HStack(
+                Badge(format("Dropped: %d", droppedCount), droppedCount > 0 ? BadgeVariant.destructive : BadgeVariant.secondary),
+                Badge(format("Duplicates: %d", duplicateDirCount), duplicateDirCount > 0 ? BadgeVariant.accent : BadgeVariant.secondary),
+                Badge(format("Missing Dirs: %d", missingDirCount), missingDirCount > 0 ? BadgeVariant.accent : BadgeVariant.secondary),
+                Badge(format("Overflowed (>2047): %d", overflowedDirCount), overflowedDirCount > 0 ? BadgeVariant.accent : BadgeVariant.secondary),
+                Spacer()
+            ).spacing(8)
+        );
+
+        auto shimAlert = shimTopOk
+            ? Alert("OpenShellOrg CLI Shims at Top Priority (SH-1 / SH-17)",
+                format("Base (%s) is at index 0 and auto (%s) is at index 1.", baseShimDir, autoShimDir),
+                AlertVariant.success)
+            : Alert("Shim Folders Not at Top of User PATH",
+                format("Detected base idx=%d, auto idx=%d. Promote to indices 0 and 1 so shims never get truncated.", shimBaseIdx, shimAutoIdx),
+                AlertVariant.warning);
+
+        auto shimsCard = Card(
+            CardHeader("Overflow Auto-Shims & Priority",
+                format("%d active auto-shim(s) protecting %d overflowed PATH dir(s) + %d extended dir(s).",
+                    autoShims.length, overflowedDirCount, extendedDirs.length)),
+            shimAlert,
+            HStack(
+                StyledButton("Fix Shim Priority", shimTopOk ? ButtonVariant.bordered : ButtonVariant.accent, () { actionFixShimPriority(); }),
+                StyledButton("Sync Overflow Shims", ButtonVariant.accent, () { actionExtendSync(); }),
+                StyledButton("View Conflicts", ButtonVariant.bordered, () { activePage = 3; }),
+                Spacer()
+            ).spacing(8)
+        );
+
+        auto whereAlert = psPatched
+            ? Alert("PowerShell / pwsh `where` Patch Active",
+                format("PS 5.1: %s | pwsh 7: %s | Machine where.exe: %s | Modal Notice: %s",
+                    whereStatus.ps51Patched ? "PATCHED" : "no",
+                    whereStatus.pwsh7Patched ? "PATCHED" : "no",
+                    whereStatus.machineWhereInstalled ? "installed" : "not installed",
+                    whereStatus.noticeDismissed ? "dismissed" : "active"),
+                AlertVariant.info)
+            : Alert("PowerShell `where` Alias Is Unpatched",
+                "PowerShell aliases `where` to Where-Object so `where <cmd>` returns nothing. Patch PS 5.1 & pwsh 7 while keeping `| where { ... }` pipelines working.",
+                AlertVariant.warning);
+
+        auto whereCard = Card(
+            CardHeader("PowerShell `where` Patch & Modal Tip",
+                "Fixes `where <cmd>` in PowerShell & pwsh (cmd.exe already worked natively)."),
+            whereAlert,
+            HStack(
+                StyledButton(psPatched ? "Repair / Reapply Patch" : "Install PowerShell Patch", ButtonVariant.accent, () { actionInstallWherePatch(); }),
+                StyledButton("Uninstall Patch", ButtonVariant.bordered, () { actionUninstallWherePatch(); }, !psPatched),
+                StyledButton("Preview Modal Dialog", ButtonVariant.plain, () { actionTestWhereNotice(); }),
+                Spacer()
+            ).spacing(8)
+        );
+
+        return VStack(healthCard, shimsCard, whereCard)
+            .spacing(12)
+            .width(Length.percent(100))
+            .alignItems(AlignItems.Stretch);
+    }
+
+    private Widget buildPathEntriesPage() @trusted
+    {
+        const(char)[][] filters = ["All", "System", "User", "Overflowed", "Missing"];
+        auto visible = filteredPathIndices();
+
+        const(char)[][] rows;
+        rows.reserve(visible.length);
+        foreach (origIdx; visible)
+        {
+            auto e = rawEntries[origIdx];
+            string scopeTag = e.isSystem ? "[SYS]" : "[USR]";
+            string flags = "";
+            if (isPriorityOverflowed(origIdx + 1)) flags ~= "[OVERFLOW] ";
+            if (isPathMissing(e.path)) flags ~= "[MISSING] ";
+            rows ~= format("#%02d %s %s%s", origIdx + 1, scopeTag, flags, e.path);
+        }
+
+        auto addBar = HStack(
+            boundTextField(addDirText, `Add directory to PATH (e.g. C:\Tools\bin)...`).flexGrow(1),
+            SwitchControl(addAsSystem, "System"),
+            StyledButton("Add", ButtonVariant.accent, () { actionAddPathEntry(); })
+        ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center);
+
+        auto filterBar = HStack(
+            SegmentedControl(filters, pathFilterTab),
+            boundTextField(pathSearch, "Filter entries...").flexGrow(1)
+        ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center);
+
+        bool hasSel = selectedPathRow.value < visible.length;
+        auto actionBar = HStack(
+            StyledButton("Move Top", ButtonVariant.bordered, () { actionMoveSelected(-9999); }, !hasSel),
+            StyledButton("Move Up", ButtonVariant.bordered, () { actionMoveSelected(-1); }, !hasSel),
+            StyledButton("Move Down", ButtonVariant.bordered, () { actionMoveSelected(1); }, !hasSel),
+            StyledButton("Remove", ButtonVariant.destructive, () { actionRemoveSelectedPath(); }, !hasSel),
+            Spacer(),
+            Label(format("Showing %d of %d entries", visible.length, rawEntries.length), LabelStyle.secondary)
+        ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center);
+
+        Widget listContent = rows.length > 0
+            ? ListView(rows, selectedPathRow, 26)
+            : Label("No PATH entries match the current filter.", LabelStyle.secondary);
+
+        return VStack(
+            Label("Registry PATH Entries", LabelStyle.title2),
+            addBar,
+            filterBar,
+            actionBar,
+            ScrollPanel(pathScrollY, 440, listContent).flexGrow(1)
+        ).spacing(10).width(Length.percent(100)).height(Length.percent(100)).alignItems(AlignItems.Stretch);
+    }
+
+    private Widget buildOverflowShimsPage() @trusted
+    {
+        const(char)[][] modes = ["Overflow Only (>2,047)", "All Non-System PATH"];
+
+        auto controls = Card(
+            CardHeader("Auto-Shim Sync Engine (<shim-dir>\\auto)",
+                format("Base: %s  |  Auto: %s", baseShimDir, autoShimDir)),
+            HStack(
+                SegmentedControl(modes, extendModeIdx),
+                Spacer(),
+                StyledButton("Sync Now", ButtonVariant.accent, () { actionExtendSync(); }),
+                StyledButton("Clear Auto Shims", ButtonVariant.destructive, () { actionClearAutoShims(); }, autoShims.length == 0)
+            ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center)
+        );
+
+        const(char)[][] extRows;
+        foreach (d; extendedDirs) extRows ~= d;
+
+        auto extCard = Card(
+            CardHeader("Extended Directories (Zero Registry PATH Cost)",
+                "Directories registered here are auto-shimmed into <shim-dir>\\auto without adding them to Registry PATH."),
+            HStack(
+                boundTextField(extDirInput, `Add extended bin folder (e.g. D:\PortableTools\bin)...`).flexGrow(1),
+                StyledButton("Add Extended Dir", ButtonVariant.accent, () { actionAddExtendedDir(); }),
+                StyledButton("Remove Selected", ButtonVariant.destructive, () { actionRemoveSelectedExtended(); }, selectedExtIdx.value >= extendedDirs.length)
+            ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center),
+            extRows.length > 0
+                ? ListView(extRows, selectedExtIdx, 24)
+                : Label("(No extra extended directories configured yet.)", LabelStyle.secondary)
+        );
+
+        string q = shimSearch.value.strip().toLower();
+        Widget[] shimRows;
+        foreach (s; autoShims)
+        {
+            if (q.length > 0 && !s.command.toLower().canFind(q) && !s.realTarget.toLower().canFind(q))
+                continue;
+            shimRows ~= HStack(
+                Label(s.command, LabelStyle.headline).width(170),
+                Label("-> " ~ s.realTarget, LabelStyle.secondary).flexGrow(1)
+            ).spacing(6).width(Length.percent(100));
+        }
+        if (shimRows.length == 0)
+            shimRows ~= Label("No auto-shims match your filter.", LabelStyle.secondary);
+
+        return VStack(
+            controls,
+            extCard,
+            HStack(
+                Label(format("Active Auto-Shims (%d)", autoShims.length), LabelStyle.title3),
+                Spacer(),
+                boundTextField(shimSearch, "Filter auto-shims...").width(260)
+            ).width(Length.percent(100)).alignItems(AlignItems.Center),
+            ScrollPanel(shimScrollY, 240, shimRows).flexGrow(1)
+        ).spacing(10).width(Length.percent(100)).height(Length.percent(100)).alignItems(AlignItems.Stretch);
+    }
+
+    private Widget buildConflictsPage() @trusted
+    {
+        const(char)[][] conflictRows;
+        conflictRows.reserve(conflicts.length);
+        foreach (c; conflicts)
+        {
+            conflictRows ~= format("%-16s [%s]  kept: %s  |  skipped: %s",
+                c.command, c.reason, c.winnerPath, c.skippedPath);
+        }
+
+        bool hasSel = selectedConflictIdx.value < conflicts.length;
+        auto header = HStack(
+            VStack(
+                Label(format("Duplicate / Shadowed Binaries (%d)", conflicts.length), LabelStyle.title2),
+                Label("Blocked from hijacking higher-priority commands. Pin a skipped target explicitly into base <shim-dir> if you want it to win.", LabelStyle.secondary)
+            ).spacing(2).flexGrow(1),
+            StyledButton("Pin Skipped to Base Shim", ButtonVariant.accent, () { actionPinSelectedConflict(); }, !hasSel)
+        ).spacing(10).width(Length.percent(100)).alignItems(AlignItems.Center);
+
+        Widget listContent = conflictRows.length > 0
+            ? ListView(conflictRows, selectedConflictIdx, 28)
+            : Alert("Zero Duplicate Conflicts", "Every discovered overflow binary resolved cleanly without shadowing higher-priority commands.", AlertVariant.success);
+
+        return VStack(
+            header,
+            ScrollPanel(conflictScrollY, 480, listContent).flexGrow(1)
+        ).spacing(10).width(Length.percent(100)).height(Length.percent(100)).alignItems(AlignItems.Stretch);
+    }
+
+    private Widget buildLookupPage() @trusted
+    {
+        auto queryField = boundTextField(lookupQuery, "Enter command name (e.g. tofu, git, rg, pathman)...").flexGrow(1)
+            .onKey((KeyEvent ev) {
+                if (ev.phase == KeyPhase.Down && ev.key == "Enter")
+                    actionRunLookup();
+            });
+
+        Widget[] resultWidgets;
+        if (lastLookedUp.length == 0)
+        {
+            resultWidgets ~= Label("Type any command name and press Enter (or click Lookup) to resolve across Registry PATH, Extended Dirs, and .shim.kdl manifests.", LabelStyle.secondary);
+        }
+        else if (lookupResults.length == 0)
+        {
+            resultWidgets ~= Alert("Not Found", format("No executable matched '%s' in Machine PATH, User PATH, or Extended Directories.", lastLookedUp), AlertVariant.warning);
+        }
+        else
+        {
+            foreach (idx, m; lookupResults)
+            {
+                string scopeTxt = m.isExtended ? "Extended" : (m.isSystem ? "System" : "User");
+                Widget[] cardKids = [
+                    HStack(
+                        Badge(format("#%d", m.priority), idx == 0 ? BadgeVariant.accent : BadgeVariant.secondary),
+                        Badge(scopeTxt, BadgeVariant.outline),
+                        Badge(m.truncated ? "TRUNCATED" : "LIVE", m.truncated ? BadgeVariant.destructive : BadgeVariant.secondary),
+                        m.isShim ? Badge("SHIM (" ~ m.shimOwner ~ ")", BadgeVariant.accent) : Badge("DIRECT", BadgeVariant.outline),
+                        Spacer()
+                    ).spacing(6),
+                    Label(m.filePath, LabelStyle.headline)
+                ];
+                if (m.isShim)
+                {
+                    cardKids ~= Label("Real Target -> " ~ m.shimTarget, LabelStyle.body);
+                    foreach (st; m.shadowedTargets)
+                        cardKids ~= Label("Shadowed    -> " ~ st, LabelStyle.tertiary);
+                }
+                resultWidgets ~= Card(cardKids);
+            }
+        }
+
+        return VStack(
+            Label("Shim-Aware Command Lookup (path which)", LabelStyle.title2),
+            HStack(
+                queryField,
+                StyledButton("Lookup", ButtonVariant.accent, () { actionRunLookup(); })
+            ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center),
+            ScrollPanel(lookupScrollY, 480, resultWidgets).flexGrow(1)
+        ).spacing(10).width(Length.percent(100)).height(Length.percent(100)).alignItems(AlignItems.Stretch);
+    }
+}

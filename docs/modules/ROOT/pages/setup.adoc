@@ -25,16 +25,22 @@ dub build --config=path
 
 This produces `pathman.exe` and `path.exe` in the root directory.
 
-== Building the GUI
+== Building the GUI (D + `dui` + `dew`)
 
-To build the Qt GUI:
+The standalone desktop GUI (`pathman-gui.exe`) is built in pure D using published `dui` and `dew` packages (zero Qt, zero external DLLs):
 
-[source,bash]
+[source,powershell]
 ----
-dub build pathman:gui
+dub build pathman:gui --compiler=ldc2 --build=release
+.\pathman-gui.exe --headless-test
 ----
 
-Ensure `QTDIR` is pointing to a matching Qt 6 installation as described above.
+Or install it as a separate OpenShellOrg shim artifact:
+
+[source,powershell]
+----
+.\packaging\install-gui.ps1
+----
 
 == Development Setup (CLI only)
 

@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.0] - 2026-12-01
+
+### Added
+- Standalone **Pathman GUI** edition (`pathman:gui` -> `pathman-gui.exe`) built in pure D with `dui` (`~>0.1.6`) and `dew` (`~>0.1.9`) on a zero-dependency native Win32 host (replacing the old Qt 6 placeholder), shipped as a separate release artifact (`pathman-gui-<ver>-windows-x64.zip`) with `packaging/install-gui.ps1`.
+- Five full interactive views in Pathman GUI: **Overview** (4,094-char headroom bar, shim priority fix, overflow sync, PowerShell `where` patch controls), **PATH Entries** (filter, search, add, remove, reorder), **Overflow Shims** (mode toggle, extended directories, active shims), **Conflicts** (1-click pin to base shim), and **Command Lookup** (shim-aware `which`), plus Light/Dark theme toggle synced with Win11 dark titlebar.
+
 ## [0.2.1] - 2026-12-01
 
 ### Fixed

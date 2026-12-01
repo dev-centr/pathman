@@ -416,17 +416,30 @@ int checkCommand(string cmd, bool showAll = true, bool resolveOnly = false, bool
 {
     if (cmd == "--gui" || cmd == "gui")
     {
-        if (exists("pathman-gui.exe"))
+        import std.path : buildPath;
+        string selfDir = dirName(thisExePath());
+        string localApp = environment.get("LOCALAPPDATA", "");
+        string[] cands = [
+            buildPath(selfDir, "pathman-gui.exe"),
+            "pathman-gui.exe",
+        ];
+        if (localApp.length > 0)
+            cands ~= buildPath(localApp, "Programs", "DevCentr", "PathmanGui", "pathman-gui.exe");
+        auto pathMatches = findCommand("pathman-gui");
+        if (pathMatches.length > 0)
+            cands ~= pathMatches[0].filePath;
+
+        foreach (c; cands)
         {
-            writeln(boldCyan("Launching Pathman GUI..."));
-            spawnProcess(["pathman-gui.exe"]);
-            return 0;
+            if (exists(c))
+            {
+                writeln(boldCyan("Launching Pathman GUI..."));
+                spawnProcess([c]);
+                return 0;
+            }
         }
-        else
-        {
-            writeln(boldRed("Error:") ~ " pathman-gui.exe not found. Ensure you have built the GUI subpackage.");
-            return 1;
-        }
+        writeln(boldRed("Error:") ~ " pathman-gui.exe not found. Install the separate Pathman GUI artifact or build with `dub build pathman:gui --compiler=ldc2 --build=release`.");
+        return 1;
     }
 
     auto matches = findCommand(cmd);
