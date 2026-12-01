@@ -9,7 +9,7 @@ import std.path : baseName;
 import std.stdio : stderr, writeln;
 import std.string : toLower;
 
-enum string PATHMAN_VERSION = "0.3.6";
+enum string PATHMAN_VERSION = "0.3.7";
 
 int main(string[] args)
 {
