@@ -38,6 +38,14 @@ Start-Process -FilePath "explorer-path-fix" -ArgumentList "install","--machine",
 ```
 :::
 
+::: step [id="ensure-shim-priority" when="install-winget"]
+```powershell
+if (Get-Command pathman -ErrorAction SilentlyContinue) {
+  pathman shim ensure-path
+}
+```
+:::
+
 ::: step [id="verify"]
 ```powershell
 explorer-path-fix status --json

@@ -41,8 +41,8 @@ jobs:
           if (-not $ver) { $ver = "dev" }
           New-Item -ItemType Directory -Force -Path dist/pathman, dist/explorer-path-fix | Out-Null
 
-          # Package 1: DevCentr.Pathman (pure Registry CLI + static osh-shim dispatcher — no Explorer hook DLL)
-          Copy-Item pathman.exe, path.exe, osh-shim.exe, profiles.sdl, LICENSE dist/pathman/
+          # Package 1: DevCentr.Pathman (pure Registry CLI + static osh-shim dispatcher + installer — no Explorer hook DLL)
+          Copy-Item pathman.exe, path.exe, osh-shim.exe, profiles.sdl, LICENSE, packaging/install.ps1, packaging/register-osh-shim.ps1 dist/pathman/
           Compress-Archive -Path dist/pathman/* -DestinationPath "dist/pathman-$ver-windows-x64.zip" -Force
 
           # Package 2: DevCentr.ExplorerPathFix (minimal 2-file standalone Explorer hook)

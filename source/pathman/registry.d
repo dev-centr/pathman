@@ -297,18 +297,39 @@ EnsureTopResult ensureShimDirsAtTop(string baseDir, string autoDir, bool isSyste
         return res;
     }
 
+    ptrdiff_t prevBaseIdx = -1;
+    ptrdiff_t prevAutoIdx = -1;
+    size_t baseCount = 0;
+    size_t autoCount = 0;
+    foreach (i, p; parts) {
+        auto k = normalizePathKey(p);
+        if (k == baseKey) { if (prevBaseIdx == -1) prevBaseIdx = cast(ptrdiff_t) i; baseCount++; }
+        if (k == autoKey) { if (prevAutoIdx == -1) prevAutoIdx = cast(ptrdiff_t) i; autoCount++; }
+    }
+    bool wasUnprioritized = (baseCount > 0 || autoCount > 0);
+
     auto updated = promoteSegmentsToFront(parts, [baseEntry, autoEntry], [baseKey, autoKey]);
     res.changed = true;
+    import std.format : format;
+    string scopeLabel = isSystem ? "Machine" : "User";
     if (dryRun) {
         res.ok = true;
-        res.message = "[dry-run] Would place at top of " ~ (isSystem ? "Machine" : "User") ~ " PATH: " ~ baseEntry ~ ";" ~ autoEntry;
+        res.message = wasUnprioritized
+            ? format("[dry-run] Detected unprioritized %s shim PATH (base idx=%d, auto idx=%d); would promote to indices 0 and 1: %s;%s",
+                scopeLabel, prevBaseIdx, prevAutoIdx, baseEntry, autoEntry)
+            : format("[dry-run] Would place at top of %s PATH: %s;%s", scopeLabel, baseEntry, autoEntry);
         return res;
     }
 
     res.ok = writeScopePath(isSystem, updated, raw.regType);
-    res.message = res.ok
-        ? "Placed at top of " ~ (isSystem ? "Machine" : "User") ~ " PATH: " ~ baseEntry ~ ";" ~ autoEntry
-        : "Error: Failed to update " ~ (isSystem ? "Machine" : "User") ~ " PATH in Registry (elevation may be required).";
+    if (res.ok) {
+        res.message = wasUnprioritized
+            ? format("Detected unprioritized %s shim PATH (base idx=%d, auto idx=%d); corrected to top of %s PATH (indices 0 and 1): %s;%s",
+                scopeLabel, prevBaseIdx, prevAutoIdx, scopeLabel, baseEntry, autoEntry)
+            : format("Placed at top of %s PATH: %s;%s", scopeLabel, baseEntry, autoEntry);
+    } else {
+        res.message = "Error: Failed to update " ~ scopeLabel ~ " PATH in Registry (elevation may be required).";
+    }
     return res;
 }
 

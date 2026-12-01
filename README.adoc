@@ -16,6 +16,9 @@ See link:https://docs.devcentr.org/general-knowledge/reference/windows-path-trun
 
 [source,powershell]
 ----
+# Install pathman + path via OpenShellOrg CLI Shims, auto-repair unprioritized shim PATH entries, and sync overflowed bins
+.\packaging\install.ps1
+
 # Inspect live PATH health, headroom to 4,094 chars, shim top-of-PATH priority, and Explorer hook status
 pathman status
 pathman status --json
