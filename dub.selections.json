@@ -1,20 +1,20 @@
 {
 	"fileVersion": 1,
 	"versions": {
-		"assertions": {"path":"../devcentr/unit-threaded/subpackages/assertions"},
+		"assertions": {"path":"../vibrato/unit-threaded/subpackages/assertions"},
 		"bindbc-loader": "1.1.5",
 		"bindbc-wgpu": "0.27.0",
 		"dew": "0.1.9",
 		"dqt": "6.4.2",
 		"dui": "0.1.6",
 		"dxml": "0.4.5",
-		"exception": {"path":"../devcentr/unit-threaded/subpackages/exception"},
-		"from": {"path":"../devcentr/unit-threaded/subpackages/from"},
-		"runner": {"path":"../devcentr/unit-threaded/subpackages/runner"},
+		"exception": {"path":"../vibrato/unit-threaded/subpackages/exception"},
+		"from": {"path":"../vibrato/unit-threaded/subpackages/from"},
+		"runner": {"path":"../vibrato/unit-threaded/subpackages/runner"},
 		"sdlang-d": "0.10.6",
 		"sdlite": "1.3.4",
-		"taggedalgebraic": "1.0.1",
-		"tgc": "0.2.0",
+		"taggedalgebraic": "0.11.24",
+		"tgc": "0.2.1",
 		"unit-threaded": "0.7.55",
 		"vello-d": "0.1.4"
 	}
