@@ -2,14 +2,13 @@ import pathman.cli;
 import pathman.health;
 import pathman.shims : renderShellHook;
 import pathman.term : initTerm;
+import pathman.utils : PATHMAN_VERSION;
 import pathman.where_patch : showWhereNoticeDialog;
 import std.algorithm : canFind, endsWith;
 import std.conv : to;
 import std.path : baseName;
 import std.stdio : stderr, writeln;
 import std.string : toLower;
-
-enum string PATHMAN_VERSION = "0.3.8";
 
 int main(string[] args)
 {

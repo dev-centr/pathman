@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- Standardized **Updates & Diagnostics** Settings page in `pathman-gui` backed by `app-essentials` and `dui.updates_diagnostics` (SHA-256 verified GitHub Release updates, rotating logs, redacted debug info clipboard copy/dump export, external log openers) plus `latest.json` (`devcentr.update-feed/v1`) generation in `.github/workflows/release.yml`.
+
 ## [0.3.8] - 2026-12-01
 
 ### Changed

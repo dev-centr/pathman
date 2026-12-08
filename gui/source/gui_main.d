@@ -23,7 +23,7 @@ int main(string[] args)
         auto sw = new SoftwareBackend(1120, 740);
         app.dew.backend = sw;
         app.resize(1120, 740);
-        foreach (page; 0 .. 5)
+        foreach (page; 0 .. 6)
         {
             model.activePage = page;
             app.frame(16f);
@@ -31,7 +31,7 @@ int main(string[] args)
         }
         model.toggleTheme();
         app.frame(16f);
-        writeln("pathman-gui headless smoke test PASSED (5 pages + light/dark theme rendered).");
+        writeln("pathman-gui headless smoke test PASSED (6 pages + light/dark theme rendered).");
         return 0;
     }
 

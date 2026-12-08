@@ -1,7 +1,9 @@
 /// Pathman GUI application model and views built with D + `dui` + `dew`.
 module pathman_gui.app_ui;
 
+import app_essentials;
 import dui;
+import dui.updates_diagnostics;
 import pathman.registry;
 import pathman.shims;
 import pathman.utils;
@@ -52,6 +54,13 @@ struct PathmanGuiModel
     State!string lookupQuery = State!string("");
     State!float lookupScrollY = State!float(0);
 
+    // Settings / Updates & Diagnostics page
+    State!bool autoCheckUpdates = State!bool(true);
+    State!bool verboseLogs = State!bool(false);
+    State!string diagFeedback = State!string("");
+    State!float diagScrollY = State!float(0);
+    AppEssentials essentials;
+
     // Cached snapshots (reloaded via refreshAll)
     PathEntry[] rawEntries;
     ClassifiedPathDir[] classified;
@@ -98,6 +107,41 @@ struct PathmanGuiModel
         app.bind(conflictScrollY);
         app.bind(lookupQuery);
         app.bind(lookupScrollY);
+        app.bind(autoCheckUpdates);
+        app.bind(verboseLogs);
+        app.bind(diagFeedback);
+        app.bind(diagScrollY);
+        ensureEssentials();
+    }
+
+    void ensureEssentials() @trusted
+    {
+        if (essentials !is null)
+            return;
+        BuildInfo info;
+        info.appId = "pathman-gui";
+        info.appName = "Pathman GUI";
+        info.appVersion = PATHMAN_VERSION;
+        info.toolkit = "D + dui / dew";
+        info.repoSlug = "dev-centr/pathman";
+        info.wingetId = "DevCentr.PathmanGui";
+        info.issuesUrl = "https://github.com/dev-centr/pathman/issues";
+        essentials = new AppEssentials(info, false);
+        auto selfPtr = &this;
+        essentials.daemonStatusProvider = () @trusted {
+            return format("shimmed=%d, dropped=%d, conflicts=%d",
+                selfPtr.autoShims.length, selfPtr.droppedCount, selfPtr.conflicts.length);
+        };
+        essentials.onBeforeApplyUpdate = () @trusted {
+            essentials.logger.info("Preparing quit-first installer handoff for Pathman GUI.");
+        };
+        essentials.onRequestQuit = () @trusted {
+            version (Windows)
+            {
+                import core.sys.windows.windows : PostQuitMessage;
+                PostQuitMessage(0);
+            }
+        };
     }
 
     void onScrollWheel(float deltaY) @safe
@@ -114,6 +158,7 @@ struct PathmanGuiModel
             case 2: adjust(shimScrollY); break;
             case 3: adjust(conflictScrollY); break;
             case 4: adjust(lookupScrollY); break;
+            case 5: adjust(diagScrollY); break;
             default: break;
         }
     }
@@ -474,6 +519,7 @@ struct PathmanGuiModel
             format("Overflow Shims (%d)", autoShims.length),
             format("Conflicts (%d)", conflicts.length),
             "Command Lookup",
+            "Updates & Diagnostics",
         ];
 
         auto sidebar = Sidebar(navItems, activePage, 200);
@@ -484,7 +530,8 @@ struct PathmanGuiModel
             buildPathEntriesPage(),
             buildOverflowShimsPage(),
             buildConflictsPage(),
-            buildLookupPage()
+            buildLookupPage(),
+            buildUpdatesDiagnosticsPage()
         );
 
         auto bodySplit = SplitView(
@@ -765,5 +812,85 @@ struct PathmanGuiModel
             ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center),
             ScrollPanel(lookupScrollY, 480, resultWidgets).flexGrow(1)
         ).spacing(10).width(Length.percent(100)).height(Length.percent(100)).alignItems(AlignItems.Stretch);
+    }
+
+    private Widget buildUpdatesDiagnosticsPage() @trusted
+    {
+        ensureEssentials();
+        auto snap = essentials.snapshot();
+        if (snap.autoCheckEnabled != autoCheckUpdates.value)
+            essentials.setAutoCheck(autoCheckUpdates.value);
+        if (snap.verboseLogging != verboseLogs.value)
+            essentials.setVerboseLogging(verboseLogs.value);
+
+        UpdatesDiagnosticsModel m;
+        m.appName = snap.appName;
+        m.currentVersion = snap.currentVersion;
+        m.buildId = snap.buildId;
+        m.installChannel = snap.installChannel;
+        m.updatePolicy = snap.updatePolicy;
+        m.updateStatus = snap.updateStatus;
+        m.statusMessage = snap.statusMessage;
+        m.latestVersion = snap.latestVersion;
+        m.managedCommand = snap.managedCommand;
+        m.releaseNotesUrl = snap.releaseNotesUrl;
+        m.canApply = snap.canApply;
+        m.busy = snap.busy;
+        m.osVersion = snap.osVersion;
+        m.toolkit = snap.toolkit;
+        m.daemonStatus = snap.daemonStatus;
+        m.configDir = snap.configDir;
+        m.dataDir = snap.dataDir;
+        m.executablePath = snap.executablePath;
+        m.logFilePath = snap.logFilePath;
+        m.logsDir = snap.logsDir;
+        m.feedbackMessage = diagFeedback.value;
+
+        auto selfPtr = &this;
+        UpdatesDiagnosticsActions acts;
+        acts.onCheckForUpdates = () @trusted {
+            selfPtr.essentials.checkForUpdates();
+            selfPtr.refreshTick = selfPtr.refreshTick.value + 1;
+        };
+        acts.onInstallUpdate = () @trusted {
+            selfPtr.essentials.installUpdate();
+            selfPtr.refreshTick = selfPtr.refreshTick.value + 1;
+        };
+        acts.onOpenReleaseNotes = () @trusted {
+            auto s2 = selfPtr.essentials.snapshot();
+            if (s2.releaseNotesUrl.length)
+                openUrlExternal(s2.releaseNotesUrl);
+        };
+        acts.onCopyDebugInfo = () @trusted {
+            const ok = selfPtr.essentials.copyDebugInfo();
+            selfPtr.diagFeedback = ok
+                ? "Copied redacted debug information to clipboard."
+                : "Clipboard copy unavailable on this host.";
+        };
+        acts.onExportDebugDump = () @trusted {
+            auto p = selfPtr.essentials.exportDebugDumpFile();
+            selfPtr.diagFeedback = "Exported debug dump to " ~ p;
+        };
+        acts.onOpenLogFile = () @trusted {
+            selfPtr.essentials.openLogFile();
+        };
+        acts.onOpenLogsFolder = () @trusted {
+            selfPtr.essentials.openLogsFolder();
+        };
+        acts.onSendFeedback = () @trusted {
+            openUrlExternal("https://github.com/dev-centr/pathman/issues");
+        };
+
+        auto section = UpdatesDiagnosticsSection(m, acts, autoCheckUpdates, verboseLogs);
+        return ScrollPanel(diagScrollY, 540, section)
+            .width(Length.percent(100))
+            .height(Length.percent(100));
+    }
+
+    private static void openUrlExternal(string url) @trusted
+    {
+        import std.process : browse;
+        if (url.length)
+            browse(url);
     }
 }

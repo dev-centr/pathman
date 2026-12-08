@@ -1,12 +1,13 @@
 {
 	"fileVersion": 1,
 	"versions": {
+		"app-essentials": {"version":"b2efb6c4157d5a69f3e7a8de5c2042338f1320aa","repository":"git+https://github.com/dev-centr/app-essentials.git"},
 		"assertions": {"path":"../vibrato/unit-threaded/subpackages/assertions"},
 		"bindbc-loader": "1.1.5",
 		"bindbc-wgpu": "0.27.0",
-		"dew": "0.1.9",
+		"dew": "0.1.10",
 		"dqt": "6.4.2",
-		"dui": "0.1.6",
+		"dui": {"version":"777c98aa19dda213b0b528d3d377277ee61253df","repository":"git+https://github.com/dlang-supplemental/dui.git"},
 		"dxml": "0.4.5",
 		"exception": {"path":"../vibrato/unit-threaded/subpackages/exception"},
 		"from": {"path":"../vibrato/unit-threaded/subpackages/from"},

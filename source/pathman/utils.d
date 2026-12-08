@@ -1,5 +1,7 @@
 module pathman.utils;
 
+enum string PATHMAN_VERSION = "0.3.8";
+
 import core.sys.windows.windows;
 import pathman.registry;
 import pathman.shims;
