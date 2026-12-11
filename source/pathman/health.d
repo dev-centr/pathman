@@ -109,7 +109,7 @@ void showPathStatus(bool asJson)
         else if (combined >= 3500)
             addWarn("APPROACHING_4094", "warning",
                 format("Combined Registry PATH (%d / 4,094 chars) is approaching Explorer's silent drop cliff (%d chars remaining)", combined, 4094 - combined),
-                "Install DevCentr.ExplorerPathFix proactively or migrate CLIs to OpenShellOrg CLI Shims (~/.local/bin).");
+                "Install DevCentr.ExplorerPathFix proactively or migrate CLIs to FreeCLI CLI Shims (~/.local/bin).");
         if (combined > 2047 || uRaw.length > 2047)
             addWarn("LEGACY_2047_UI_RISK", "info",
                 format("PATH exceeds legacy 2,047-char Windows UI/setx limit (User=%d, Combined=%d)", uRaw.length, combined),
@@ -119,7 +119,7 @@ void showPathStatus(bool asJson)
                 format("Registry PATH has %d duplicate(s) and %d missing directory(s)", dupes, missing),
                 "Remove dead/duplicate entries with `pathman remove`.");
 
-        // 3. Check OpenShellOrg CLI Shims top-of-PATH priority (SH-1, SH-17)
+        // 3. Check FreeCLI CLI Shims top-of-PATH priority (SH-1, SH-17)
         string userBaseShim = canonicalShimDir(ShimScope.user);
         string userAutoShim = canonicalAutoShimDir(ShimScope.user);
         ptrdiff_t baseIdx = indexOfDirInScopePath(userBaseShim, false);
@@ -140,7 +140,7 @@ void showPathStatus(bool asJson)
         if (!shimTopOk)
         {
             addWarn("SHIM_NOT_TOP_OF_PATH", "warning",
-                format("OpenShellOrg shim folders are not at top of User PATH (base index=%d, auto index=%d)", baseIdx, autoIdx),
+                format("FreeCLI shim folders are not at top of User PATH (base index=%d, auto index=%d)", baseIdx, autoIdx),
                 "Run `pathman shim ensure-path` or `pathman extend sync` to place %USERPROFILE%\\.local\\bin and \\auto at indices 0 and 1.");
         }
         if (overflowedDirs > 0 && autoShimCount == 0)

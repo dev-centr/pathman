@@ -575,7 +575,7 @@ struct PathmanGuiModel
         );
 
         auto shimAlert = shimTopOk
-            ? Alert("OpenShellOrg CLI Shims at Top Priority (SH-1 / SH-17)",
+            ? Alert("FreeCLI CLI Shims at Top Priority (SH-1 / SH-17)",
                 format("Base (%s) is at index 0 and auto (%s) is at index 1.", baseShimDir, autoShimDir),
                 AlertVariant.success)
             : Alert("Shim Folders Not at Top of User PATH",

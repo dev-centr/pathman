@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Install DevCentr Pathman, register `pathman` + `path` via OpenShellOrg CLI Shims,
+  Install DevCentr Pathman, register `pathman` + `path` via FreeCLI CLI Shims,
   patch PowerShell's broken `where` alias, and launch a fresh terminal showing the welcome guide.
 
 .DESCRIPTION

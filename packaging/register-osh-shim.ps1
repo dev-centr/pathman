@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Register or unregister a CLI command through the OpenShellOrg canonical shim directory (SH-1..SH-12).
+  Register or unregister a CLI command through the FreeCLI canonical shim directory (SH-1..SH-12).
 
 .DESCRIPTION
   - User scope:    %USERPROFILE%\.local\bin and %USERPROFILE%\.local\bin\auto
@@ -11,7 +11,7 @@
   canonical shim directory and its auto subfolder at the HIGHEST priority (positions 0 and 1)
   in Registry PATH (preserving REG_EXPAND_SZ, never setx) so shims never get truncated.
 
-  Spec: openshellorg/docs standard-cli-shims.adoc (SH-1..SH-17)
+  Spec: FreeCLI/docs standard-cli-shims.adoc (SH-1..SH-17)
 #>
 [CmdletBinding()]
 param(

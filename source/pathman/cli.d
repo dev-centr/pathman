@@ -198,7 +198,7 @@ void showWelcomeScreen()
     writeln();
 
     writeln(boldWhite("  Environment Snapshot:"));
-    writeln("    Shim base folder : " ~ cyan(userBase) ~ dim("  (OpenShellOrg SH-1 canonical user shim dir)"));
+    writeln("    Shim base folder : " ~ cyan(userBase) ~ dim("  (FreeCLI SH-1 canonical user shim dir)"));
     writeln("    Auto-shim folder : " ~ cyan(userAuto) ~ dim("  (overflowed & extended binaries)"));
     string patchBadge = (wStatus.ps51Patched || wStatus.pwsh7Patched)
         ? boldGreen("ACTIVE") ~ dim(format(" (PS 5.1=%s, pwsh 7=%s, machine where.exe=%s)",
@@ -243,7 +243,7 @@ void showHelp(string subcommand = "")
         writeln("  " ~ boldGreen("remove") ~ " <path_or_idx>             Remove a path entry by path or 1-based index");
         writeln("  " ~ boldGreen("move") ~ " <path_or_idx> <new_idx>     Change priority of a path entry");
         writeln();
-        writeln(boldWhite("OpenShellOrg CLI Shim extension (`" ~ c ~ " extend`, SH-1 / SH-17):"));
+        writeln(boldWhite("FreeCLI CLI Shim extension (`" ~ c ~ " extend`, SH-1 / SH-17):"));
         writeln("  " ~ boldGreen("extend sync") ~ " [flags]              Auto-shim discovered bins into <shim-dir>\\auto & pin shims to top of PATH");
         writeln(dim("     --mode=overflow|all           Default `overflow` (overflowed PATH dirs + extended dirs) or `all`"));
         writeln(dim("     --threshold=<chars>           Overflow boundary in expanded chars (default: 2047)"));
@@ -272,7 +272,7 @@ void showHelp(string subcommand = "")
         if (sub == "extend")
         {
             writeln(boldCyan("Usage: ") ~ bold(c ~ " extend <sync|watch|add|remove|list|conflicts|clear> [args...]"));
-            writeln("Extends Windows PATH safely using OpenShellOrg CLI Shims (<shim-dir>\\auto) at top priority.");
+            writeln("Extends Windows PATH safely using FreeCLI CLI Shims (<shim-dir>\\auto) at top priority.");
             writeln("Defaults to `--mode=overflow` (only directories past 2,047 chars or dropped from process PATH + extended dirs)");
             writeln("to minimize duplicate entries in legacy `where.exe` / `which.exe`.");
         }

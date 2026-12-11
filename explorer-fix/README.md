@@ -8,7 +8,7 @@ Standalone, zero-Windhawk-dependency Windows utility that fixes Windows Explorer
    - Hooks the **exported** `shell32!RegenerateUserEnvironment` via `explorer.exe`'s IAT.
    - Immediately rebuilds `explorer.exe`'s process `Path` from Registry `HKLM` + `HKCU` (expanding `REG_EXPAND_SZ`, deduplicating, up to **32,766 characters**) via `SetEnvironmentVariableW`.
    - Signals `Local\ExplorerPathFix_Active_<pid>` for live health verification and listens on `Local\ExplorerPathFix_Unload_<pid>` for clean live IAT restoration and detach without rebooting.
-2. **`explorer-path-fix.exe`** (`source/app.d`, OpenShellOrg `prohelp` CLI):
+2. **`explorer-path-fix.exe`** (`source/app.d`, FreeCLI `prohelp` CLI):
    - `explorer-path-fix status [--json]` — inspects Registry lengths, dropped User entries, duplicates/missing directories, breaking edge-case warnings, and live Explorer hook status.
    - `explorer-path-fix apply` — loads the hook and repairs running `explorer.exe` immediately.
    - `explorer-path-fix watch` — zero-polling `TaskbarCreated` watcher that re-applies automatically if `explorer.exe` restarts.
@@ -36,7 +36,7 @@ dub build --compiler=ldc2 --build=release
 
 - **WinGet manifests:** `packaging/winget/` (`Desktop-Tooling.ExplorerPathFix`, ready to publish once v0.1.0 GitHub Release is tagged).
 - **Scriptbook PlayTime playbook:** `playbooks/install-explorer-path-fix.cmk`.
-- **Long-term companion:** Pair with [OpenShellOrg CLI Shims (`SH-n`)](https://docs.opensh.org/open-shell-org/standard-cli-shims/) (`ibex shim`) so new CLIs stay O(1) on `PATH`.
+- **Long-term companion:** Pair with [FreeCLI CLI Shims (`SH-n`)](https://docs.freecli.org/freecli/standard-cli-shims/)/ (`ibex shim`) so new CLIs stay O(1) on `PATH`.
 
 ## License
 

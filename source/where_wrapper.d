@@ -229,7 +229,7 @@ int main(string[] args)
             writeln("[Pathman] PowerShell / pwsh `where` is patched to find executables natively!");
             writeln("          - Applies to PowerShell, pwsh, etc. (cmd.exe already handled `where` natively)");
             writeln("          - Pipeline calls (`<items> | where { ... }`) still forward to Where-Object");
-            writeln("          - Run `path which <cmd>` for OpenShellOrg shim-aware resolution");
+            writeln("          - Run `path which <cmd>` for FreeCLI shim-aware resolution");
         }
 
         return cast(int) exitCode;

@@ -1,7 +1,7 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 .SYNOPSIS
-  Install DevCentr Pathman GUI + bundled CLI (`pathman-gui`, `pathman`, `path`) via OpenShellOrg CLI Shims.
+  Install DevCentr Pathman GUI + bundled CLI (`pathman-gui`, `pathman`, `path`) via FreeCLI CLI Shims.
 
 .DESCRIPTION
   Complete desktop edition packaging the D + dui + dew GUI (`pathman-gui.exe`) together with the
@@ -138,7 +138,7 @@ try {
     $sc = $wsh.CreateShortcut($lnkPath)
     $sc.TargetPath = $installedGui
     $sc.WorkingDirectory = $Prefix
-    $sc.Description = "Pathman — Windows PATH & OpenShellOrg CLI Shim Manager"
+    $sc.Description = "Pathman — Windows PATH & FreeCLI CLI Shim Manager"
     $sc.Save()
 } catch { }
 

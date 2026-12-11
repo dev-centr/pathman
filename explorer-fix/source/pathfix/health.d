@@ -73,7 +73,7 @@ EdgeCaseWarning[] evaluateEdgeCaseWarnings(
             "critical",
             format("Combined Registry PATH (%d chars) is near Win32's hard 32,767-char ceiling", combinedLen),
             "Even with explorer-path-fix active, Win32 SetEnvironmentVariableW / PEB variables cannot exceed 32,767 characters.",
-            "Migrate CLI apps to OpenShellOrg CLI Shims (~/.local/bin) via `ibex shim` or prune stale PATH entries."
+            "Migrate CLI apps to FreeCLI CLI Shims (~/.local/bin) via `ibex shim` or prune stale PATH entries."
         );
     }
 
@@ -94,7 +94,7 @@ EdgeCaseWarning[] evaluateEdgeCaseWarnings(
             "info",
             format("Combined Registry PATH (%d chars) exceeds 4,094 — mitigated by active explorer-path-fix hook", combinedLen),
             "Explorer's PEB PATH is protected up to 32,767 characters, though legacy tools (setx, sysdm.cpl) still have lower ceilings.",
-            "Continue migrating new CLIs to OpenShellOrg CLI Shims (~/.local/bin) so PATH stays lean long-term."
+            "Continue migrating new CLIs to FreeCLI CLI Shims (~/.local/bin) so PATH stays lean long-term."
         );
     }
     else if (combinedLen >= 3500 && !hookActive)
@@ -115,7 +115,7 @@ EdgeCaseWarning[] evaluateEdgeCaseWarnings(
             "info",
             format("PATH exceeds legacy 2,047-char Windows UI/setx limits (User=%d, Combined=%d)", userLen, combinedLen),
             "Never edit PATH via `setx` (truncates at 1,024 chars) or legacy System Properties dialogs.",
-            "Use `pathman`, PowerShell `[Environment]::SetEnvironmentVariable`, or OpenShellOrg CLI Shims (`ibex shim`)."
+            "Use `pathman`, PowerShell `[Environment]::SetEnvironmentVariable`, or FreeCLI CLI Shims (`ibex shim`)."
         );
     }
 

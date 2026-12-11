@@ -69,9 +69,9 @@ path -- node
 * **Truncation awareness**: Flags directories that exist in Registry `PATH` but are omitted (`TRUNCATED`) in the live process `PATH`.
 * **Opt-in shell hook**: Run `pathman shell-hook pwsh` (or `bash` / `nushell`) to get a TTY-safe interactive `which` function without hooking or modifying `System32\where.exe`.
 
-== Extending `PATH` with OpenShellOrg CLI Shims (`pathman extend`)
+== Extending `PATH` with FreeCLI CLI Shims (`pathman extend`)
 
-`pathman extend` discovers binaries from overflowed `PATH` directories (and any extra directories you register) and materializes conforming OpenShellOrg `osh-shim.exe` + `.shim.kdl` shims inside `<shim-dir>\auto` (`%USERPROFILE%\.local\bin\auto` for User scope, `%ProgramData%\osh\bin\auto` for Machine scope).
+`pathman extend` discovers binaries from overflowed `PATH` directories (and any extra directories you register) and materializes conforming FreeCLI `osh-shim.exe` + `.shim.kdl` shims inside `<shim-dir>\auto` (`%USERPROFILE%\.local\bin\auto` for User scope, `%ProgramData%\osh\bin\auto` for Machine scope).
 
 Both `<shim-dir>` and `<shim-dir>\auto` are automatically promoted to **positions 0 and 1** (highest priority) of the scope's `PATH` so they are never truncated (`SH-1`, `SH-17`).
 

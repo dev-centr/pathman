@@ -139,7 +139,7 @@ struct ExtendSyncReport
     EnsureTopResult pathResult;
 }
 
-/// Canonical base shim directory per OpenShellOrg SH-1 / SH-2.
+/// Canonical base shim directory per FreeCLI SH-1 / SH-2.
 string canonicalShimDir(ShimScope scope_ = ShimScope.user, string overrideDir = "")
 {
     if (overrideDir.length > 0)
@@ -357,7 +357,7 @@ ShimManifest parseShimManifestFile(string manifestFile)
     return parseShimManifestText(readText(manifestFile), manifestFile, shimBin);
 }
 
-/// Detect whether `exePath` is an OpenShellOrg CLI Shim and parse its sibling `.shim.kdl`.
+/// Detect whether `exePath` is a FreeCLI CLI Shim and parse its sibling `.shim.kdl`.
 bool tryReadShimManifestForExe(string exePath, out ShimManifest outManifest)
 {
     string low = exePath.toLower();
