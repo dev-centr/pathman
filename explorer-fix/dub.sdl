@@ -9,4 +9,4 @@ targetName "explorer-path-fix"
 targetPath "bin"
 sourcePaths "source"
 
-dependency "prohelp" version="~>0.2.5"
+dependency "prohelp" version="~>0.4.1"
