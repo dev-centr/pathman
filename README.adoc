@@ -53,8 +53,8 @@ path which --resolve rg
 path -- node
 
 # Fix PowerShell / pwsh `where <cmd>` (preserving `| where { ... }` pipelines)
-path where-patch install
-path where-patch status
+path where-patcher patch
+path where-patcher status
 
 # View, add, reorder, or pin shims
 path view

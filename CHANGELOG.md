@@ -15,6 +15,9 @@ All notable changes to this project will be documented in this file.
 ### Changed
 - The top-bar Refresh icon button now shows the label **Recheck PATH variable**.
 - The Home headroom meter colors each segment by severity hue based on position (green on the left through yellow and orange to red on the right) instead of painting every filled segment red at critical. The partial fill of the boundary segment is kept. Implemented in `pathman_gui.severity_meter` because the pinned `dui` MeterBar has no per-segment hue mode.
+- Help rows go through one column formatter (`HelpRow`, `printHelpRow` in `source/pathman/cli.d`) instead of hand-padded strings, with faint descriptions and cyan flags.
+- Dropped trailing bare `help` and `?` help triggers (keeping leading `help` and `--help` / `-h`), removed `?` from the help footer, and updated the `pathman`-only tip to note every `path` command works under `pathman`.
+- `where-patch` is renamed `where-patcher`, and its `install` / `uninstall` subcommands are renamed `patch` / `unpatch` (legacy names still work with a stderr warning).
 
 
 ## [0.6.0] - 2026-12-21

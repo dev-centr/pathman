@@ -30,15 +30,21 @@ int main(string[] args)
         if (invokedAsPathman)
             showWelcomeScreen();
         else
-            showHelp();
+            showHelp("", invokedAsPathman);
         return 0;
     }
 
-    if (args.canFind!(a => a == "?" || a == "help" || a == "--help" || a == "-h"))
+    if (args[1] == "help")
     {
-        string sub = (args.length > 1 && args[1] != "?" && args[1] != "help" && args[1] != "--help" && args[1] != "-h")
-            ? args[1] : "";
-        showHelp(sub);
+        string sub = (args.length > 2) ? args[2] : "";
+        showHelp(sub, invokedAsPathman);
+        return 0;
+    }
+
+    if (args.canFind!(a => a == "--help" || a == "-h"))
+    {
+        string sub = (args[1] != "--help" && args[1] != "-h") ? args[1] : "";
+        showHelp(sub, invokedAsPathman);
         return 0;
     }
 
@@ -113,9 +119,13 @@ int main(string[] args)
                 return rc;
             }
             case "where-patch":
+                // The 0.3.x name keeps working with a notice until a later release.
+                stderr.writeln("warning: 'where-patch' is now 'where-patcher'; the old name will be removed in a later release");
+                goto case "where-patcher";
+            case "where-patcher":
             {
                 int rc = cmdWherePatch(args[2 .. $]);
-                maybeShowPathAliasTip(invokedAsPathman, "where-patch", machineOutput);
+                maybeShowPathAliasTip(invokedAsPathman, "where-patcher", machineOutput);
                 return rc;
             }
             case "shell-hook":
@@ -136,7 +146,7 @@ int main(string[] args)
             }
             case "help":
             case "?":
-                showHelp();
+                showHelp("", invokedAsPathman);
                 return 0;
             default:
             {

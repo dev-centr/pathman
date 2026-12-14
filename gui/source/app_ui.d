@@ -433,14 +433,14 @@ struct PathmanGuiModel
         }
         catch (Exception e)
         {
-            statusMsg = "where-patch install failed: " ~ e.msg;
+            statusMsg = "where-patcher patch failed: " ~ e.msg;
         }
     }
 
     void actionUninstallWherePatch() @trusted
     {
         auto notes = uninstallWherePatch(false);
-        statusMsg = notes.length ? notes[0] : "No PowerShell where-patch found.";
+        statusMsg = notes.length ? notes[0] : "No PowerShell where-patcher block found.";
         refreshAll();
     }
 

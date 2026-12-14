@@ -37,18 +37,18 @@ path move 10 1
 ----
 Moves the entry at index 10 to index 1. If an entry is moved across the boundary between User and System entries, Pathman handles the promotion or demotion automatically.
 
-=== Fixing PowerShell's `where` Alias (`path where-patch`)
+=== Fixing PowerShell's `where` Alias (`path where-patcher`)
 [source,powershell]
 ----
 # Patch Windows PowerShell 5.1 & PowerShell 7 (pwsh) profiles
-path where-patch install
+path where-patcher patch
 
 # Optional (elevated): also install a cross-shell %ProgramData%\osh\bin\where.exe wrapper
-path where-patch install --machine
+path where-patcher patch --machine
 
 # Inspect status or re-enable the one-time where.exe modal tip
-path where-patch status
-path where-patch reset-notice
+path where-patcher status
+path where-patcher reset-notice
 ----
 
 The PowerShell patch removes Microsoft's `Alias:where -> Where-Object` collision and installs a pipeline-aware `where` function: `<items> | where { ... }` still forwards to `Where-Object`, while `where <pattern>` resolves executables directly. Calling `where.exe <pattern>` triggers a detached, non-blocking modal dialog (with "Never show me this again" and "That's so cool!") without ever interrupting stdout piping.

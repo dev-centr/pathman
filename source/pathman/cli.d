@@ -193,7 +193,7 @@ void showWelcomeScreen()
     writeln(dim("     Preserves REG_EXPAND_SZ, broadcasts WM_SETTINGCHANGE, never truncates like setx."));
     writeln("  " ~ boldCyan("3. Overflow Auto-Shims") ~ "   " ~ bold(c ~ " extend sync") ~ " / " ~ bold(c ~ " extend watch") ~ " / " ~ bold(c ~ " extend conflicts"));
     writeln(dim("     Rescues truncated PATH bins into <shim-dir>\\auto at top priority with duplicate guards."));
-    writeln("  " ~ boldCyan("4. Shim Lookup & `where`") ~ " " ~ bold(c ~ " which <cmd>") ~ " / " ~ bold(c ~ " where-patch status"));
+    writeln("  " ~ boldCyan("4. Shim Lookup & `where`") ~ " " ~ bold(c ~ " which <cmd>") ~ " / " ~ bold(c ~ " where-patcher status"));
     writeln(dim("     Dereferences .shim.kdl targets and patches PowerShell/pwsh's broken `where` alias."));
     writeln();
 
@@ -205,14 +205,75 @@ void showWelcomeScreen()
             wStatus.ps51Patched ? "yes" : "no",
             wStatus.pwsh7Patched ? "yes" : "no",
             wStatus.machineWhereInstalled ? "yes" : "no"))
-        : boldYellow("not installed") ~ dim(" - run `" ~ c ~ " where-patch install` to fix PowerShell `where`");
+        : boldYellow("not installed") ~ dim(" - run `" ~ c ~ " where-patcher patch` to fix PowerShell `where`");
     writeln("    PowerShell where : " ~ patchBadge);
     writeln();
     writeln("  Run " ~ boldCyan(c ~ " --help") ~ " for full command reference, or " ~ boldCyan(c ~ " status") ~ " to check PATH health now.");
     writeln();
 }
 
-void showHelp(string subcommand = "")
+/// One help row, as fields. The formatter below pads and wraps; nobody counts spaces by hand.
+struct HelpRow
+{
+    string cmd;    /// command words (colored as a command), or the flag names on a flag row
+    string args;   /// arguments after the command words (plain)
+    string desc;   /// description (one shade dimmer than the arguments)
+    int depth;     /// 0 = command or usage row, 1 = flag row under the command above it
+    bool usage;    /// usage rows color the whole left cell as a command line
+}
+
+/// Widest left cell that may share the description column. A wider left cell puts its
+/// description on the next line, starting at the description column.
+private enum size_t HELP_COL_MAX = 34;
+
+private size_t helpLeftWidth(in HelpRow r)
+{
+    import std.range : walkLength;
+    string left = r.cmd ~ (r.cmd.length && r.args.length ? " " : "") ~ r.args;
+    return r.depth * 3 + left.walkLength;
+}
+
+/// Shared column: the widest left cell that fits under HELP_COL_MAX, across every section of the page.
+size_t helpColumn(in HelpRow[] rows)
+{
+    size_t col = 0;
+    foreach (r; rows)
+    {
+        auto w = helpLeftWidth(r);
+        if (w <= HELP_COL_MAX && w > col) col = w;
+    }
+    return col;
+}
+
+/// Prints one row at the shared column.
+void printHelpRow(in HelpRow r, size_t col)
+{
+    import std.array : replicate;
+    string indent = " ".replicate(2 + r.depth * 3);
+    string left;
+    if (r.depth > 0)
+        left = cyan(r.cmd) ~ (r.args.length ? " " ~ r.args : "");
+    else if (r.usage)
+        left = boldCyan(r.cmd) ~ (r.args.length ? " " ~ r.args : "");
+    else
+        left = boldGreen(r.cmd) ~ (r.args.length ? " " ~ r.args : "");
+    size_t descStart = 2 + col + 2;
+    size_t used = 2 + helpLeftWidth(r);
+    if (r.desc.length == 0)
+    {
+        writeln(indent ~ left);
+        return;
+    }
+    if (used + 2 > descStart)
+    {
+        writeln(indent ~ left);
+        writeln(" ".replicate(descStart) ~ dim(r.desc));
+        return;
+    }
+    writeln(indent ~ left ~ " ".replicate(descStart - used) ~ dim(r.desc));
+}
+
+void showHelp(string subcommand = "", bool invokedAsPathman = false)
 {
     auto avail = detectPathCommandAvailability();
     string c = avail.preferredCmd;
@@ -222,50 +283,66 @@ void showHelp(string subcommand = "")
         // TODO: switch to the prohelp library's consuming-CLI version feature once it lands.
         writeln(boldCyan("Pathman") ~ " " ~ dim("v" ~ PATHMAN_VERSION) ~ dim(" - Windows PATH Management, Overflow Auto-Shimming & Shim-Aware Resolution"));
         writeln(dim("Copyright (c) DevCentr. License: MIT. https://devcentr.org"));
-        if (avail.pathAvailable)
-        {
-            writeln(dim("Primary interactive command: ") ~ boldCyan("path") ~ dim("  (full alias for cmd.exe/Nushell/scripts: ") ~ bold("pathman") ~ dim(")"));
-        }
-        else
+        if (!avail.pathAvailable)
         {
             writeln(boldYellow("Note: ") ~ dim("`path` is unavailable here (" ~ avail.blockReason ~ "); using ") ~ boldCyan("pathman") ~ dim("."));
         }
+        else if (invokedAsPathman)
+        {
+            // Only a reader who typed the long name needs the suggestion.
+            writeln(dim("Use ") ~ boldCyan("`path`") ~ dim(" instead of ") ~ bold("`pathman`") ~ dim(" for easier typing. Every `path` command also works under `pathman`."));
+        }
+
+        HelpRow[] usage = [
+            HelpRow(c, "<command> [args...]", "", 0, true),
+            HelpRow(c ~ " --", "<cmd>", "Shim-aware command lookup (alias: " ~ c ~ " which <cmd>)", 0, true),
+            HelpRow(c, "<cmd>", "Shorthand for `" ~ c ~ " -- <cmd>`", 0, true),
+            HelpRow("pathman", "", "Show the welcome overview", 0, true),
+        ];
+        HelpRow[] core = [
+            HelpRow("view", "", "List all Registry PATH entries with global priorities"),
+            HelpRow("status", "[--json]", "Live PATH health, truncation warnings, Explorer hook & shim priority"),
+            HelpRow("add", "<path> [--system]", "Add a new path entry"),
+            HelpRow("remove", "<path_or_idx>", "Remove a path entry by path or 1-based index"),
+            HelpRow("move", "<path_or_idx> <new_idx>", "Change priority of a path entry"),
+        ];
+        HelpRow[] extend = [
+            HelpRow("extend sync", "[flags]", "Auto-shim discovered bins into <shim-dir>\\auto & pin shims to top of PATH"),
+            HelpRow("--mode=overflow|all", "", "Default `overflow` (overflowed PATH dirs + extended dirs) or `all`", 1),
+            HelpRow("--threshold=<chars>", "", "Overflow boundary in expanded chars (default: 2047)", 1),
+            HelpRow("--scope=user|machine", "", "Target User (%USERPROFILE%\\.local\\bin) or Machine (%ProgramData%\\osh\\bin)", 1),
+            HelpRow("--exe-only | --allow-shadow | --no-filter | --stub=<osh-shim.exe> | --dry-run | --no-path | --json", "", "", 1),
+            HelpRow("extend watch", "[--poll=30] [flags]", "Event-driven Registry watcher (SH-13) + dir mtime check"),
+            HelpRow("extend add", "<dir>", "Register an extra directory without growing Registry PATH"),
+            HelpRow("extend remove", "<dir>", "Remove an extra extended directory"),
+            HelpRow("extend list", "", "Show configured extended directories & overflow classification"),
+            HelpRow("extend conflicts", "[--json]", "Show duplicate/shadowed binaries skipped or recorded during sync"),
+            HelpRow("extend clear", "[--scope=...]", "Remove all pathman-auto shims from <shim-dir>\\auto"),
+        ];
+        HelpRow[] shims = [
+            HelpRow("shim ensure-path", "[--scope=...]", "Detect & promote <shim-dir> and <shim-dir>\\auto to indices 0 & 1"),
+            HelpRow("shim pin", "<cmd> <target> [--force]", "Pin an explicit shim in base <shim-dir> to override duplicates"),
+            HelpRow("which", "<cmd> [--all] [--resolve] [--json]", "Shim-aware lookup (aliases: `where`, `--`)"),
+            HelpRow("where-patcher", "<patch|unpatch|status|reset-notice|test-notice> [--machine]", "Fix PowerShell/pwsh `where` alias & optional cross-shell `where.exe` notice"),
+            HelpRow("shell-hook", "<pwsh|bash|nushell>", "Print opt-in TTY-safe shell helper for shim-aware `which`"),
+        ];
+        // One column for every section, so descriptions line up down the whole page.
+        size_t col = helpColumn(usage ~ core ~ extend ~ shims);
+
         writeln();
         writeln(boldWhite("Usage:"));
-        writeln("  " ~ boldCyan(c) ~ " <command> [args...]");
-        writeln("  " ~ boldCyan(c ~ " -- <cmd>") ~ "               Shim-aware command lookup (alias: " ~ bold(c ~ " which <cmd>") ~ ")");
-        writeln("  " ~ boldCyan(c ~ " <cmd>") ~ "                  Shorthand for `" ~ c ~ " -- <cmd>`");
-        writeln("  " ~ boldCyan("pathman") ~ "                  Show the welcome overview");
+        foreach (r; usage) printHelpRow(r, col);
         writeln();
         writeln(boldWhite("Core PATH commands:"));
-        writeln("  " ~ boldGreen("view") ~ "                             List all Registry PATH entries with global priorities");
-        writeln("  " ~ boldGreen("status") ~ " [--json]                  Live PATH health, truncation warnings, Explorer hook & shim priority");
-        writeln("  " ~ boldGreen("add") ~ " <path> [--system]            Add a new path entry");
-        writeln("  " ~ boldGreen("remove") ~ " <path_or_idx>             Remove a path entry by path or 1-based index");
-        writeln("  " ~ boldGreen("move") ~ " <path_or_idx> <new_idx>     Change priority of a path entry");
+        foreach (r; core) printHelpRow(r, col);
         writeln();
         writeln(boldWhite("FreeCLI CLI Shim extension (`" ~ c ~ " extend`, SH-1 / SH-17):"));
-        writeln("  " ~ boldGreen("extend sync") ~ " [flags]              Auto-shim discovered bins into <shim-dir>\\auto & pin shims to top of PATH");
-        writeln(dim("     --mode=overflow|all           Default `overflow` (overflowed PATH dirs + extended dirs) or `all`"));
-        writeln(dim("     --threshold=<chars>           Overflow boundary in expanded chars (default: 2047)"));
-        writeln(dim("     --scope=user|machine          Target User (%USERPROFILE%\\.local\\bin) or Machine (%ProgramData%\\osh\\bin)"));
-        writeln(dim("     --exe-only | --allow-shadow | --no-filter | --stub=<osh-shim.exe> | --dry-run | --no-path | --json"));
-        writeln("  " ~ boldGreen("extend watch") ~ " [--poll=30] [flags] Event-driven Registry watcher (SH-13) + dir mtime check");
-        writeln("  " ~ boldGreen("extend add") ~ " <dir>                 Register an extra directory without growing Registry PATH");
-        writeln("  " ~ boldGreen("extend remove") ~ " <dir>              Remove an extra extended directory");
-        writeln("  " ~ boldGreen("extend list") ~ "                      Show configured extended directories & overflow classification");
-        writeln("  " ~ boldGreen("extend conflicts") ~ " [--json]        Show duplicate/shadowed binaries skipped or recorded during sync");
-        writeln("  " ~ boldGreen("extend clear") ~ " [--scope=...]       Remove all pathman-auto shims from <shim-dir>\\auto");
+        foreach (r; extend) printHelpRow(r, col);
         writeln();
         writeln(boldWhite("Shim management, shim-aware lookup & PowerShell `where` fix:"));
-        writeln("  " ~ boldGreen("shim ensure-path") ~ " [--scope=...]   Detect & promote <shim-dir> and <shim-dir>\\auto to indices 0 & 1");
-        writeln("  " ~ boldGreen("shim pin") ~ " <cmd> <target> [--force] Pin an explicit shim in base <shim-dir> to override duplicates");
-        writeln("  " ~ boldGreen("which") ~ " <cmd> [--all] [--resolve] [--json]   Shim-aware lookup (aliases: `where`, `--`)");
-        writeln("  " ~ boldGreen("where-patch") ~ " <install|uninstall|status|reset-notice|test-notice> [--machine]");
-        writeln(dim("                                   Fix PowerShell/pwsh `where` alias & optional cross-shell `where.exe` notice"));
-        writeln("  " ~ boldGreen("shell-hook") ~ " <pwsh|bash|nushell>   Print opt-in TTY-safe shell helper for shim-aware `which`");
+        foreach (r; shims) printHelpRow(r, col);
         writeln();
-        writeln(dim("Append '?' or '--help' to any command for details."));
+        writeln(dim("Append '--help' or '-h' to any command for details."));
     }
     else
     {
@@ -285,12 +362,13 @@ void showHelp(string subcommand = "")
             writeln("  " ~ bold("--resolve") ~ " Print only the dereferenced real target path(s), suitable for scripts");
             writeln("  " ~ bold("--json") ~ "    Structured JSON output");
         }
-        else if (sub == "where-patch")
+        else if (sub == "where-patcher" || sub == "where-patch")
         {
-            writeln(boldCyan("Usage: ") ~ bold(c ~ " where-patch <install|uninstall|status|reset-notice|test-notice> [--machine]"));
+            writeln(boldCyan("Usage: ") ~ bold(c ~ " where-patcher <patch|unpatch|status|reset-notice|test-notice> [--machine]"));
             writeln("Patches PowerShell 5.1 and PowerShell 7 (pwsh) profiles so `where <cmd>` resolves executables");
             writeln("while `<items> | where { ... }` pipeline filtering continues to forward to Where-Object.");
             writeln("Pass " ~ bold("--machine") ~ " (elevated) to also install a cross-shell `%ProgramData%\\osh\\bin\\where.exe` wrapper.");
+            writeln("`unpatch` removes the profile blocks (and, with --machine, the where.exe wrapper).");
         }
         else
         {
@@ -788,10 +866,17 @@ int cmdWherePatch(string[] args)
 {
     if (args.length == 0)
     {
-        showHelp("where-patch");
+        showHelp("where-patcher");
         return 2;
     }
     string sub = args[0].toLower();
+    // install/uninstall were the 0.3.x names; they keep working with a notice until a later release.
+    if (sub == "install" || sub == "uninstall")
+    {
+        string repl = sub == "install" ? "patch" : "unpatch";
+        stderr.writeln(boldYellow("warning: ", true) ~ "'where-patcher " ~ sub ~ "' is now 'where-patcher " ~ repl ~ "'; the old name will be removed in a later release");
+        sub = repl;
+    }
     bool includeMachine = args.canFind("--machine") || args.canFind("--system");
 
     if (sub == "status")
@@ -801,10 +886,10 @@ int cmdWherePatch(string[] args)
         writeln("  Windows PowerShell 5.1 : " ~ (st.ps51Patched ? boldGreen("PATCHED") : boldYellow("not patched")) ~ dim(" (" ~ st.ps51ProfilePath ~ ")"));
         writeln("  PowerShell 7 (pwsh)    : " ~ (st.pwsh7Patched ? boldGreen("PATCHED") : boldYellow("not patched")) ~ dim(" (" ~ st.pwsh7ProfilePath ~ ")"));
         writeln("  Cross-shell where.exe  : " ~ (st.machineWhereInstalled ? boldGreen("INSTALLED") : dim("not installed (optional --machine)")) ~ dim(" (" ~ st.machineWherePath ~ ")"));
-        writeln("  One-time modal notice  : " ~ (st.noticeDismissed ? dim("dismissed (`where-patch reset-notice` to re-enable)") : boldCyan("active (will show on `where.exe <token>`)")));
+        writeln("  One-time modal notice  : " ~ (st.noticeDismissed ? dim("dismissed (`where-patcher reset-notice` to re-enable)") : boldCyan("active (will show on `where.exe <token>`)")));
         return 0;
     }
-    if (sub == "install")
+    if (sub == "patch")
     {
         auto r = installWherePatch(includeMachine);
         foreach (p; r.updatedProfiles)
@@ -814,11 +899,11 @@ int cmdWherePatch(string[] args)
         writeln(dim("Open a new PowerShell / pwsh terminal to use `where <command>` natively (pipeline `| where { ... }` still works!)."));
         return (!includeMachine || r.machineInstalled) ? 0 : 1;
     }
-    if (sub == "uninstall")
+    if (sub == "unpatch")
     {
         auto notes = uninstallWherePatch(includeMachine);
         if (notes.length == 0)
-            writeln(dim("No Pathman where-patch entries found."));
+            writeln(dim("No Pathman where-patcher entries found."));
         else
             foreach (n; notes) writeln(boldYellow("[removed] ") ~ n);
         return 0;
@@ -834,7 +919,7 @@ int cmdWherePatch(string[] args)
         return showWhereNoticeDialog(true);
     }
 
-    stderr.writeln(boldRed("Unknown where-patch subcommand: ", true), sub);
-    showHelp("where-patch");
+    stderr.writeln(boldRed("Unknown where-patcher subcommand: ", true), sub);
+    showHelp("where-patcher");
     return 2;
 }

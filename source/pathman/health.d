@@ -185,7 +185,7 @@ void showPathStatus(bool asJson)
         writeln("  PS `where`    : " ~ ((wp.ps51Patched || wp.pwsh7Patched)
             ? boldGreen("PATCHED") ~ dim(format(" (PS 5.1=%s, pwsh 7=%s, machine where.exe=%s)",
                 wp.ps51Patched ? "yes" : "no", wp.pwsh7Patched ? "yes" : "no", wp.machineWhereInstalled ? "yes" : "no"))
-            : boldYellow("unpatched") ~ dim(" (run `path where-patch install`)")));
+            : boldYellow("unpatched") ~ dim(" (run `path where-patcher patch`)")));
         if (warns.length > 0)
         {
             writeln();
