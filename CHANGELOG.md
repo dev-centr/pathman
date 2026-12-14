@@ -10,7 +10,7 @@ All notable changes to this project will be documented in this file.
 - Standardized **Updates & Diagnostics** Settings page in `pathman-gui` backed by `app-essentials` and `dui.updates_diagnostics` (SHA-256 verified GitHub Release updates, rotating logs, redacted debug info clipboard copy/dump export, external log openers) plus `latest.json` (`devcentr.update-feed/v1`) generation in `.github/workflows/release.yml`.
 
 ### Changed
-- Console output switches the console to UTF-8 for the life of the process (restored on exit) when stdout is a real console, so non-ASCII text such as Unicode paths no longer shows as mojibake on a legacy code page (437/850). Title text was already ASCII since 0.3.2.
+- Console text follows FreeCLI CLI Output CO-21..CO-24: a Windows console gets UTF-16 through WriteConsoleW and a file or pipe gets raw UTF-8 bytes (no BOM, LF), so non-ASCII text such as Unicode paths no longer shows as mojibake on a legacy code page (437/850). The console code page is never changed (the console is shared with the parent shell, and a killed process cannot restore it). The writer lives in `source/pathman/term.d` until pathman depends on prohelp and can use `prohelp.termout`. `packaging/verify-console-encoding.ps1` checks it in fresh Windows PowerShell 5.1 and pwsh consoles on code page 437. Title text was already ASCII since 0.3.2.
 - `PATHMAN_VERSION` is no longer hand-written in `source/pathman/utils.d`; it comes from `VERSION`.
 
 ## [0.3.8] - 2026-12-01

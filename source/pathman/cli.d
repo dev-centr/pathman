@@ -13,7 +13,7 @@ import std.format : format;
 import std.json : JSONValue;
 import std.path : baseName, dirName;
 import std.process : environment, spawnProcess;
-import std.stdio : stderr, writef, writefln, writeln;
+
 import std.string : strip, toLower;
 
 version (Windows)
