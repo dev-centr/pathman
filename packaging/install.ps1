@@ -139,13 +139,17 @@ $uninstallBody = @(
 
 Remove-LegacyPathEntry -Dir $Prefix -TargetScope $shimScope
 
+# Product version comes from the shipped binary (built from the VERSION file), never a literal here.
+$productVersion = ((& $installedPathman --version) -split '\s+')[-1]
+if ($productVersion -notmatch '^\d+\.\d+\.\d+') { throw "Could not read the version from $installedPathman --version" }
+
 # Register pathman + path shims AND detect/correct any unprioritized base/auto shim PATH entries
 $commonReg = @{
     Action         = "Register"
     StubExe        = $installedStub
     Owner          = "pathman"
     Package        = "DevCentr.Pathman"
-    PackageVersion = "0.3.8"
+    PackageVersion = $productVersion
     Scope          = $shimScope
 }
 if ($SkipPath) { $commonReg["SkipPath"] = $true }

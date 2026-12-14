@@ -79,6 +79,10 @@ foreach ($extra in @("profiles.sdl", "LICENSE")) {
     Copy-IfDifferent (Find-File $extra) (Join-Path $Prefix $extra)
 }
 
+# Product version comes from the bundled binary (built from the VERSION file), never a literal here.
+$productVersion = ((& $installedPathman --version) -split '\s+')[-1]
+if ($productVersion -notmatch '^\d+\.\d+\.\d+') { throw "Could not read the version from $installedPathman --version" }
+
 # Register `pathman-gui`, plus bundled `pathman` and `path` CLI shims at top of PATH
 $guiReg = @{
     Action         = "Register"
@@ -87,7 +91,7 @@ $guiReg = @{
     StubExe        = $installedStub
     Owner          = "pathman-gui"
     Package        = "DevCentr.PathmanGui"
-    PackageVersion = "0.3.8"
+    PackageVersion = $productVersion
     Scope          = $shimScope
 }
 if ($SkipPath) { $guiReg["SkipPath"] = $true }
@@ -98,7 +102,7 @@ $cliReg = @{
     StubExe        = $installedStub
     Owner          = "pathman"
     Package        = "DevCentr.Pathman"
-    PackageVersion = "0.3.8"
+    PackageVersion = $productVersion
     Scope          = $shimScope
 }
 if ($SkipPath) { $cliReg["SkipPath"] = $true }
@@ -138,7 +142,7 @@ try {
     $sc = $wsh.CreateShortcut($lnkPath)
     $sc.TargetPath = $installedGui
     $sc.WorkingDirectory = $Prefix
-    $sc.Description = "Pathman — Windows PATH & FreeCLI CLI Shim Manager"
+    $sc.Description = "Pathman - Windows PATH & FreeCLI CLI Shim Manager"
     $sc.Save()
 } catch { }
 

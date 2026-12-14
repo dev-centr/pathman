@@ -503,7 +503,7 @@ struct PathmanGuiModel
 
         auto topBar = Toolbar(
             Label("Pathman", LabelStyle.title2),
-            Badge("v0.3.8", BadgeVariant.accent),
+            Badge("v" ~ PATHMAN_VERSION, BadgeVariant.accent),
             Badge(format("%d / 4094 chars", combinedLen), lenVariant),
             shimTopOk
                 ? Badge("Shims: Top Priority", BadgeVariant.secondary)
