@@ -6,6 +6,7 @@ dependency "sdlang-d" version="~>0.10.6"
 
 targetType "executable"
 targetName "pathman"
+stringImportPaths "."
 excludedSourceFiles "source/osh_shim.d" "source/where_wrapper.d"
 
 subPackage "./explorer-fix"

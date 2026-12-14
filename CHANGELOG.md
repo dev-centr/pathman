@@ -5,7 +5,13 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- `path` / `pathman` help now prints the CLI version on its title line (`Pathman v0.3.9 - ...`). The version is read from the root `VERSION` file at build time; `packaging/winget/stamp-winget.ps1` generates the `DevCentr.Pathman` winget manifests (schema 1.28.0) from a published release asset. A later change can switch the help version to the prohelp library's consuming-CLI version feature.
+- Release workflow fails when the `vX.Y.Z` tag does not equal `VERSION`.
 - Standardized **Updates & Diagnostics** Settings page in `pathman-gui` backed by `app-essentials` and `dui.updates_diagnostics` (SHA-256 verified GitHub Release updates, rotating logs, redacted debug info clipboard copy/dump export, external log openers) plus `latest.json` (`devcentr.update-feed/v1`) generation in `.github/workflows/release.yml`.
+
+### Changed
+- Console output switches the console to UTF-8 for the life of the process (restored on exit) when stdout is a real console, so non-ASCII text such as Unicode paths no longer shows as mojibake on a legacy code page (437/850). Title text was already ASCII since 0.3.2.
+- `PATHMAN_VERSION` is no longer hand-written in `source/pathman/utils.d`; it comes from `VERSION`.
 
 ## [0.3.8] - 2026-12-01
 

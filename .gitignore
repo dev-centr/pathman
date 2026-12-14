@@ -8,6 +8,7 @@
 !/CHANGELOG.md
 !/AGENTS.md
 !/dub.sdl
+!/VERSION
 !/dub.selections.json
 !/profiles.sdl
 !/shim_bridge.c

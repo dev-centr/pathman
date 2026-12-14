@@ -219,7 +219,8 @@ void showHelp(string subcommand = "")
 
     if (subcommand == "")
     {
-        writeln(boldCyan("Pathman") ~ dim(" - Windows PATH Management, Overflow Auto-Shimming & Shim-Aware Resolution"));
+        // TODO: switch to the prohelp library's consuming-CLI version feature once it lands.
+        writeln(boldCyan("Pathman") ~ " " ~ dim("v" ~ PATHMAN_VERSION) ~ dim(" - Windows PATH Management, Overflow Auto-Shimming & Shim-Aware Resolution"));
         writeln(dim("Copyright (c) DevCentr. License: MIT. https://devcentr.org"));
         if (avail.pathAvailable)
         {

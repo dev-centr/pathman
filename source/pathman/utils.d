@@ -1,6 +1,17 @@
 module pathman.utils;
 
-enum string PATHMAN_VERSION = "0.3.8";
+/// Product version. Single source of truth is the root VERSION file (skill version-source).
+enum string PATHMAN_VERSION = import("VERSION").strip;
+
+unittest
+{
+    import std.algorithm : all, canFind;
+    import std.ascii : isDigit;
+    // VERSION must be a bare SemVer with no "v" prefix and no trailing whitespace.
+    assert(PATHMAN_VERSION.length >= 5);
+    assert(PATHMAN_VERSION.all!(c => c.isDigit || c == '.' || c == '-' || (c >= 'a' && c <= 'z')));
+    assert(PATHMAN_VERSION.canFind('.'));
+}
 
 import core.sys.windows.windows;
 import pathman.registry;

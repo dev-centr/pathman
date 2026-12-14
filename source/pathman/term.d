@@ -14,10 +14,43 @@ private __gshared bool g_stderrColor = false;
 private __gshared bool g_stdoutTty = false;
 private __gshared bool g_stderrTty = false;
 
+version (Windows)
+{
+    private __gshared UINT g_savedOutputCp = 0;
+
+    /// Restore the console output code page changed by initTerm. Safe to call more than once.
+    void restoreConsoleOutputCp()
+    {
+        if (g_savedOutputCp != 0)
+        {
+            SetConsoleOutputCP(g_savedOutputCp);
+            g_savedOutputCp = 0;
+        }
+    }
+}
+else
+{
+    void restoreConsoleOutputCp() {}
+}
+
 void initTerm()
 {
     if (g_initialized) return;
     g_initialized = true;
+
+    version (Windows)
+    {
+        // Output is UTF-8 bytes. When stdout is a real console on a legacy code page (437/850),
+        // switch it to UTF-8 for this process so non-ASCII text (such as Unicode paths) renders
+        // correctly instead of as mojibake. Restored on exit. Redirected output is left alone.
+        DWORD cpMode = 0;
+        if (GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &cpMode))
+        {
+            UINT cp = GetConsoleOutputCP();
+            if (cp != 65001 && SetConsoleOutputCP(65001))
+                g_savedOutputCp = cp;
+        }
+    }
 
     bool noColor = environment.get("NO_COLOR", "").length > 0 ||
                    environment.get("CLICOLOR", "") == "0";

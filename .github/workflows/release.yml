@@ -15,6 +15,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Verify the tag matches the VERSION file
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $want = (Get-Content -Raw VERSION).Trim()
+          $tag = "${{ github.ref_name }}".TrimStart("v")
+          if ($want -ne $tag) { throw "Tag v$tag does not match VERSION ($want). Bump VERSION, then tag." }
+
       - uses: dlang-community/setup-dlang@v1
         with:
           compiler: ldc-latest

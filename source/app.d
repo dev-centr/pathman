@@ -1,7 +1,7 @@
 import pathman.cli;
 import pathman.health;
 import pathman.shims : renderShellHook;
-import pathman.term : initTerm;
+import pathman.term : initTerm, restoreConsoleOutputCp;
 import pathman.utils : PATHMAN_VERSION;
 import pathman.where_patch : showWhereNoticeDialog;
 import std.algorithm : canFind, endsWith;
@@ -13,6 +13,7 @@ import std.string : toLower;
 int main(string[] args)
 {
     initTerm();
+    scope(exit) restoreConsoleOutputCp();
 
     // Detect whether user invoked `pathman` vs `path`
     string exeBase = (args.length > 0) ? baseName(args[0]).toLower() : "pathman";
