@@ -40,6 +40,7 @@ jobs:
         shell: pwsh
         run: |
           dub build pathman:gui --compiler=ldc2 --build=release
+          .\packaging\set-exe-icon.ps1 -ExePath .\pathman-gui.exe -IcoPath .\assets\icons\pathman.ico
           .\pathman-gui.exe --headless-test
 
       - name: Build standalone Explorer PATH Fix (DLL + CLI) & run disposable host test
@@ -78,7 +79,7 @@ jobs:
           Compress-Archive -Path dist/pathman/* -DestinationPath "dist/pathman-$ver-windows-x64.zip" -Force
 
           # Package 2: DevCentr.PathmanGui (standalone D + dui + dew desktop GUI + bundled Pathman CLI — zero external DLLs)
-          Copy-Item pathman-gui.exe, pathman.exe, path.exe, osh-shim.exe, pathman-where.exe, profiles.sdl, LICENSE, VERSION dist/pathman-gui/
+          Copy-Item pathman-gui.exe, assets/icons/pathman.ico, pathman.exe, path.exe, osh-shim.exe, pathman-where.exe, profiles.sdl, LICENSE, VERSION dist/pathman-gui/
           Compress-Archive -Path dist/pathman-gui/* -DestinationPath "dist/pathman-gui-$ver-windows-x64.zip" -Force
 
           # Package 3: DevCentr.ExplorerPathFix (minimal 2-file standalone Explorer hook)

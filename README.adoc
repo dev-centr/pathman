@@ -1,6 +1,8 @@
 = Pathman
 :description: Windows PATH management CLI/GUI, live truncation diagnostics, and standalone Explorer PATH un-truncator.
 
+image::assets/icons/pathman-mark.svg[Pathman logo,96,96]
+
 **Pathman** (`dev-centr/pathman`) is the unified home for Windows `PATH` tooling — replacing `setx` (1,024-char truncation) and `where` with a safe Registry API, live truncation diagnostics, and an optional standalone Explorer `shell32!RegenerateUserEnvironment` fix.
 
 == Separate Release Packages (Isolated AV / SmartScreen Profile)

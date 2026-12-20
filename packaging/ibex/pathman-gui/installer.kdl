@@ -1,6 +1,6 @@
 installer {
     name "Pathman GUI"
-    version "0.4.0"
+    version "0.5.0"
     id "DevCentr.PathmanGui"
     publisher "DevCentr"
     description "Desktop GUI (D + dui + dew) and bundled CLI for Windows PATH management, overflow CLI shims, and truncation diagnostics"
@@ -19,7 +19,7 @@ installer {
     }
     extras {
         installDir "$LOCALAPPDATA\\Programs\\DevCentr\\Pathman"
-        outFile "PathmanGui-0.4.0-windows-x64-setup.exe"
+        outFile "PathmanGui-0.5.0-windows-x64-setup.exe"
         startMenuName "Pathman GUI"
         startMenuComment "Windows PATH & FreeCLI CLI Shim Manager"
         requestExecutionLevel "user"
@@ -41,6 +41,7 @@ installer {
     }
     files {
         file "pathman-gui.exe"
+        file "pathman.ico"
         file "pathman.exe"
         file "path.exe"
         file "pathman-where.exe"

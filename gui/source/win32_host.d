@@ -14,9 +14,27 @@ version (Windows)
     import std.math : floor, sqrt;
     import std.utf : toUTF16z;
 
+    private enum UINT WM_DISPLAYCHANGE_ = 0x007E;
     private enum UINT WM_DPICHANGED_ = 0x02E0;
+    private enum UINT WM_SETICON_ = 0x0080;
+    private enum WPARAM ICON_SMALL_ = 0;
+    private enum WPARAM ICON_BIG_ = 1;
+    private enum UINT IMAGE_ICON_ = 1;
+    private enum UINT LR_LOADFROMFILE_ = 0x0010;
+    private enum UINT LR_DEFAULTSIZE_ = 0x0040;
+    private enum DWORD MONITOR_DEFAULTTONEAREST_ = 2;
+    private enum WPARAM VK_OEM_PLUS_ = 0xBB;
+    private enum WPARAM VK_OEM_MINUS_ = 0xBD;
     private enum DWORD DWMWA_USE_IMMERSIVE_DARK_MODE_ATTR = 20;
     private enum int CLEARTYPE_NATURAL_QUALITY_ = 6;
+
+    private struct MONITORINFO_
+    {
+        DWORD cbSize;
+        RECT rcMonitor;
+        RECT rcWork;
+        DWORD dwFlags;
+    }
 
     pragma(lib, "user32");
     pragma(lib, "gdi32");
@@ -30,6 +48,8 @@ version (Windows)
         BOOL SetProcessDPIAware();
         ulong GetTickCount64();
         BOOL GetTextExtentExPointW(HDC, LPCWSTR, int, int, LPINT, LPINT, LPSIZE);
+        HMONITOR MonitorFromWindow(HWND, DWORD);
+        BOOL GetMonitorInfoW(HMONITOR, MONITORINFO_*);
     }
 
     private struct NamedFontEntry
@@ -645,9 +665,31 @@ version (Windows)
             }
             wchar[4096] buf = void;
             const n = utf8ToUtf16(cmd.text, buf[]);
-            SelectObject(memDc, fontFor(cast(int)(cmd.fontSize + 0.5f), cmd.bold, cmd.fontFamily));
+            const int px = cast(int)(cmd.fontSize + 0.5f);
+            const int tx = cast(int) floor(cmd.x + 0.5f);
+            const int ty = cast(int) floor(cmd.y + 0.5f);
+            if (px >= Win32GdiVariableFontSmoothCutoffPx)
+            {
+                const fam = cmd.fontFamily.length ? cmd.fontFamily : "Segoe UI";
+                int cx = 0, cy = 0, cw = 0, ch = 0;
+                if (clipDepth > 0)
+                {
+                    const cl = clips[clipDepth - 1];
+                    cx = cl.x0;
+                    cy = cl.y0;
+                    cw = cl.x1 - cl.x0;
+                    ch = cl.y1 - cl.y0;
+                }
+                if (drawWin32SmoothTextW(memDc, tx, ty, buf[0 .. n], px, fam, cmd.bold,
+                        cmd.color.r, cmd.color.g, cmd.color.b, true, false, cx, cy, cw, ch))
+                {
+                    gdiPending = true;
+                    return;
+                }
+            }
+            SelectObject(memDc, fontFor(px, cmd.bold, cmd.fontFamily));
             SetTextColor(memDc, RGB(cmd.color.r, cmd.color.g, cmd.color.b));
-            TextOutW(memDc, cast(int) floor(cmd.x + 0.5f), cast(int) floor(cmd.y + 0.5f), buf.ptr, cast(int) n);
+            TextOutW(memDc, tx, ty, buf.ptr, cast(int) n);
             gdiPending = true;
         }
 
@@ -716,6 +758,53 @@ version (Windows)
     {
         if (ctx !is null && ctx.hwnd !is null)
             InvalidateRect(ctx.hwnd, null, FALSE);
+    }
+
+    private HICON loadPathmanIcon(HINSTANCE hInst) @trusted nothrow
+    {
+        import std.file : exists, thisExePath;
+        import std.path : buildPath, dirName;
+
+        try
+        {
+            const exeDir = dirName(thisExePath());
+            foreach (cand; [
+                buildPath(exeDir, "pathman.ico"),
+                buildPath(exeDir, "assets", "icons", "pathman.ico"),
+            ])
+            {
+                if (!exists(cand))
+                    continue;
+                auto h = cast(HICON) LoadImageW(null, cand.toUTF16z, IMAGE_ICON_, 0, 0,
+                    LR_LOADFROMFILE_ | LR_DEFAULTSIZE_);
+                if (h !is null)
+                    return h;
+            }
+        }
+        catch (Exception)
+        {
+        }
+        auto res = LoadIconW(hInst, MAKEINTRESOURCEW(1));
+        if (res !is null)
+            return res;
+        return LoadIconW(null, IDI_APPLICATION);
+    }
+
+    private void syncMonitorResolution(HostContext* ctx) @trusted nothrow
+    {
+        if (ctx is null || ctx.hwnd is null || ctx.app is null)
+            return;
+        auto mon = MonitorFromWindow(ctx.hwnd, MONITOR_DEFAULTTONEAREST_);
+        if (mon is null)
+            return;
+        MONITORINFO_ mi;
+        mi.cbSize = MONITORINFO_.sizeof;
+        if (!GetMonitorInfoW(mon, &mi))
+            return;
+        const int mw = mi.rcMonitor.right - mi.rcMonitor.left;
+        const int mh = mi.rcMonitor.bottom - mi.rcMonitor.top;
+        if (mw > 0 && mh > 0)
+            ctx.app.dew.setDisplayResolution(cast(uint) mw, cast(uint) mh);
     }
 
     private void syncClientSize(HostContext* ctx) @trusted
@@ -829,12 +918,19 @@ version (Windows)
                     }
                     return 0;
 
+                case WM_DISPLAYCHANGE_:
+                    syncMonitorResolution(ctx);
+                    syncClientSize(ctx);
+                    invalidateHost(ctx);
+                    return 0;
+
                 case WM_DPICHANGED_:
                     {
                         ctx.scale = HIWORD(wp) / 96.0f;
                         auto r = cast(RECT*) lp;
                         SetWindowPos(hwnd, null, r.left, r.top, r.right - r.left, r.bottom - r.top,
                             SWP_NOZORDER | SWP_NOACTIVATE);
+                        syncMonitorResolution(ctx);
                         syncClientSize(ctx);
                         invalidateHost(ctx);
                     }
@@ -886,7 +982,10 @@ version (Windows)
                     const delta = cast(short) HIWORD(wp);
                     if (ctrl)
                     {
-                        ctx.app.dew.setUserZoom(ctx.app.dew.userZoom + (delta > 0 ? 0.1f : -0.1f));
+                        if (delta > 0)
+                            ctx.app.dew.zoomIn();
+                        else
+                            ctx.app.dew.zoomOut();
                         syncClientSize(ctx);
                         invalidateHost(ctx);
                         return 0;
@@ -909,6 +1008,30 @@ version (Windows)
                     {
                         pasteClipboard(ctx);
                         return 0;
+                    }
+                    if (ctrl && !alt)
+                    {
+                        if (wp == VK_OEM_PLUS_ || wp == VK_ADD)
+                        {
+                            ctx.app.dew.zoomIn();
+                            syncClientSize(ctx);
+                            invalidateHost(ctx);
+                            return 0;
+                        }
+                        if (wp == VK_OEM_MINUS_ || wp == VK_SUBTRACT)
+                        {
+                            ctx.app.dew.zoomOut();
+                            syncClientSize(ctx);
+                            invalidateHost(ctx);
+                            return 0;
+                        }
+                        if (wp == '0' || wp == VK_NUMPAD0)
+                        {
+                            ctx.app.dew.resetZoom();
+                            syncClientSize(ctx);
+                            invalidateHost(ctx);
+                            return 0;
+                        }
                     }
                     auto name = mapVirtualKey(wp);
                     if (name.length > 0)
@@ -1013,8 +1136,9 @@ version (Windows)
         wc.lpfnWndProc = &wndProc;
         wc.hInstance = hInst;
         wc.hCursor = LoadCursorW(null, cast(LPCWSTR) IDC_ARROW);
-        wc.hIcon = LoadIconW(null, IDI_APPLICATION);
-        wc.hIconSm = wc.hIcon;
+        HICON appIcon = loadPathmanIcon(hInst);
+        wc.hIcon = appIcon;
+        wc.hIconSm = appIcon;
         wc.lpszClassName = className;
 
         if (!RegisterClassExW(&wc))
@@ -1057,7 +1181,13 @@ version (Windows)
             return;
         }
         ctx.hwnd = hwnd;
+        if (appIcon !is null)
+        {
+            SendMessageW(hwnd, WM_SETICON_, ICON_BIG_, cast(LPARAM) appIcon);
+            SendMessageW(hwnd, WM_SETICON_, ICON_SMALL_, cast(LPARAM) appIcon);
+        }
         ctx.scale = dpiFor(hwnd) / 96.0f;
+        syncMonitorResolution(&ctx);
         gMeasureScale = ctx.effectiveScale();
 
         SetTimer(hwnd, 1, 16, null);

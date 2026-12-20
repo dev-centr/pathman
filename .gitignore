@@ -17,6 +17,8 @@
 !/source/**
 !/gui/
 !/gui/**
+!/assets/
+!/assets/**
 !/docs/
 !/docs/**
 !/explorer-fix/

@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-20
+
+### Added
+- Created the **Pathman** product logo family (`assets/icons/pathman-glyph.svg`, `assets/icons/pathman-mark.svg`, `assets/icons/pathman-glyph-mono.svg`, `assets/icons/pathman-256.png`, and multi-size `assets/icons/pathman.ico` with 16–256px layers).
+- Added `packaging/set-exe-icon.ps1` (electron/rcedit) to embed `pathman.ico` into `pathman-gui.exe` PE resources, and wired it into `packaging/build-installers.ps1`, `packaging/ibex/pathman-gui/installer.kdl`, and `.github/workflows/release.yml`.
+- Wired `pathman.ico` into the Win32 window class (`wc.hIcon`/`wc.hIconSm`/`WM_SETICON`) and `iconPathmanMark` into the `pathman-gui` top bar and `README.adoc` header.
+- Added resolution-aware UI zoom bounds (`MonitorFromWindow` + `GetMonitorInfoW` → `dew.App.setDisplayResolution`) on window creation, `WM_DPICHANGED`, and `WM_DISPLAYCHANGE`, plus `Ctrl++` / `Ctrl+-` / `Ctrl+0` zoom shortcuts.
+
+### Changed
+- Adopted the unified `dui` v0.1.20 design system in `pathman-gui`: standardized `44px` `WindowTitleBar` (`StandardTopBarHeight`), icon-only `ThemeToggleButton` (Lucide sun/moon, replacing the `"Light Theme"` / `"Dark Theme"` text button), and icon-only refresh button.
+- Wired `dew.backend.win32_text.drawWin32SmoothTextW` (`gdiplus.dll` fallback) for text at `px >= 28` in `pathman-gui`'s `GdiBackend` so high-zoom text stays crisp and anti-aliased.
+- Pinned `dui` (`v0.1.20`) and `dew` (`v0.1.22`) in `dub.sdl` and `dub.selections.json`.
+
 ## [0.4.0] - 2026-12-20
 
 ### Fixed

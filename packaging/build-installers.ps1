@@ -60,9 +60,16 @@ try {
             Name     = "pathman-gui"
             Manifest = "packaging\ibex\pathman-gui\installer.kdl"
             OutFile  = "PathmanGui-$Version-windows-x64-setup.exe"
-            Files    = @("pathman-gui.exe", "pathman.exe", "path.exe", "pathman-where.exe", "profiles.sdl", "LICENSE", "VERSION")
+            Files    = @("pathman-gui.exe", "assets\icons\pathman.ico", "pathman.exe", "path.exe", "pathman-where.exe", "profiles.sdl", "LICENSE", "VERSION")
         }
     )
+
+    $guiExe = Join-Path $root "pathman-gui.exe"
+    $icoFile = Join-Path $root "assets\icons\pathman.ico"
+    $setIconScript = Join-Path $root "packaging\set-exe-icon.ps1"
+    if ((Test-Path -LiteralPath $guiExe) -and (Test-Path -LiteralPath $icoFile) -and (Test-Path -LiteralPath $setIconScript)) {
+        & $setIconScript -ExePath $guiExe -IcoPath $icoFile
+    }
 
     foreach ($pkg in $packages) {
         $stage = Join-Path $outFull ("_stage-" + $pkg.Name)
@@ -76,7 +83,7 @@ try {
                 if (-not (Test-Path -LiteralPath $src)) {
                     throw "Missing build artifact for $($pkg.Name): $src"
                 }
-                Copy-Item -LiteralPath $src -Destination (Join-Path $stage $f) -Force
+                Copy-Item -LiteralPath $src -Destination (Join-Path $stage (Split-Path $f -Leaf)) -Force
             }
             $kdlText = [IO.File]::ReadAllText((Join-Path $root $pkg.Manifest))
             $kdlText = $kdlText -replace 'version "[^"]+"', "version `"$Version`""
