@@ -35,11 +35,12 @@ dub build pathman:gui --compiler=ldc2 --build=release
 .\pathman-gui.exe --headless-test
 ----
 
-Or install it as a separate FreeCLI shim artifact:
+Or build and install the Ibex NSIS setup packages (`Pathman-<ver>-windows-x64-setup.exe` and `PathmanGui-<ver>-windows-x64-setup.exe`):
 
 [source,powershell]
 ----
-.\packaging\install-gui.ps1
+.\packaging\build-installers.ps1
+.\dist\PathmanGui-<ver>-windows-x64-setup.exe
 ----
 
 == Development Setup (CLI only)

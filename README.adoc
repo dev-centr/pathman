@@ -5,10 +5,10 @@
 
 == Separate Release Packages (Isolated AV / SmartScreen Profile)
 
-Although these tools live in one repository and share the same live Registry/shim core, CI publishes **three completely separate release ZIPs**:
+Although these tools live in one repository and share the same live Registry/shim core, CI publishes **isolated Ibex NSIS installers and portable release ZIPs** (keeping the Explorer hook DLL separate from CLI and GUI):
 
-1. **`DevCentr.Pathman`** (WinGet moniker: `pathman`) — CLI-only bundle (`pathman.exe`, `path.exe`, `osh-shim.exe`, `pathman-where.exe`): pure Registry `PATH` viewer/editor, live health diagnostics (`path status [--json]`), FreeCLI CLI Shim overflow extension (`path extend sync|watch|add|conflicts`), PowerShell `where` patch, and shim-aware lookup (`path which`). **Zero DLL injection.**
-2. **`DevCentr.PathmanGui`** (WinGet moniker: `pathman-gui`) — Desktop GUI + bundled CLI (`pathman-gui.exe`, `pathman.exe`, `path.exe`, `osh-shim.exe`, `pathman-where.exe`): pure **D + `dui` + `dew`** desktop app with zero external DLLs (light/dark themes, live 4,094-char headroom bar, interactive PATH editor, overflow auto-shim manager, conflict pinner, PowerShell `where` patch controls, and shim-aware lookup). **Zero DLL injection.**
+1. **`DevCentr.Pathman`** (WinGet moniker: `pathman`, installer: `Pathman-<ver>-windows-x64-setup.exe`, zip: `pathman-<ver>-windows-x64.zip`) — CLI-only bundle (`pathman.exe`, `path.exe`, `osh-shim.exe`, `pathman-where.exe`): pure Registry `PATH` viewer/editor, live health diagnostics (`path status [--json]`), FreeCLI CLI Shim overflow extension (`path extend sync|watch|add|conflicts`), PowerShell `where` patch, and shim-aware lookup (`path which`). **Zero DLL injection.**
+2. **`DevCentr.PathmanGui`** (WinGet moniker: `pathman-gui`, installer: `PathmanGui-<ver>-windows-x64-setup.exe`, zip: `pathman-gui-<ver>-windows-x64.zip`) — Desktop GUI + bundled CLI (`pathman-gui.exe`, `pathman.exe`, `path.exe`, `osh-shim.exe`, `pathman-where.exe`): pure **D + `dui` + `dew`** desktop app using native Win32 ClearType GDI rendering (light/dark themes, live 4,094-char headroom bar, interactive PATH editor, overflow auto-shim manager, conflict pinner, PowerShell `where` patch controls, shim-aware lookup, and Updates & Diagnostics). **Zero DLL injection.**
 3. **`DevCentr.ExplorerPathFix`** (`explorer-fix/`: `explorer-path-fix.exe` + `explorer-path-fix-hook.dll`) — tiny 2-file standalone Explorer un-truncator bypassing Windows 11's 4,094-character `shell32!BuildEnvironmentPath` User `PATH` drop (zero Windhawk dependency).
 
 See link:https://docs.devcentr.org/general-knowledge/reference/windows-path-truncation/[Windows PATH truncation] for the full OS limits table and workaround matrix, and link:https://docs.freecli.org/freecli/standard-cli-shims/[FreeCLI CLI Shims (`SH-n`)] for the long-term O(1) `PATH` shim standard (`SH-1`–`SH-17`).
@@ -19,9 +19,12 @@ In PowerShell, `pwsh`, and Git Bash, **`path`** is your primary interactive comm
 
 [source,powershell]
 ----
-# Install pathman + path via FreeCLI CLI Shims, auto-repair unprioritized shim PATH entries,
-# patch PowerShell's broken `where` alias, sync overflowed bins, and open a welcome terminal
-.\packaging\install.ps1
+# Install via WinGet (Ibex NSIS setup; registers shims, runs extend sync & where-patch)
+winget install DevCentr.PathmanGui   # Desktop GUI + bundled CLI (`pathman-gui`, `pathman`, `path`)
+winget install DevCentr.Pathman      # CLI only (`pathman`, `path`)
+
+# Or build the Ibex NSIS installers locally:
+.\packaging\build-installers.ps1
 
 # Show the colorized welcome screen & core features
 pathman

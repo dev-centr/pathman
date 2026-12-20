@@ -1,0 +1,51 @@
+installer {
+    name "Pathman GUI"
+    version "0.4.0"
+    id "DevCentr.PathmanGui"
+    publisher "DevCentr"
+    description "Desktop GUI (D + dui + dew) and bundled CLI for Windows PATH management, overflow CLI shims, and truncation diagnostics"
+    plugin "nsis"
+    app-kind "gui"
+    start-menu-shortcut true
+    exe "pathman-gui.exe"
+    add-to-path true
+    path-mode "shim"
+    shim-scope "user"
+    updates {
+        channel "stable"
+        repo "dev-centr/pathman"
+        feed "https://github.com/dev-centr/pathman/releases/latest/download/latest.json"
+        winget-id "DevCentr.PathmanGui"
+    }
+    extras {
+        installDir "$LOCALAPPDATA\\Programs\\DevCentr\\Pathman"
+        outFile "PathmanGui-0.4.0-windows-x64-setup.exe"
+        startMenuName "Pathman GUI"
+        startMenuComment "Windows PATH & FreeCLI CLI Shim Manager"
+        requestExecutionLevel "user"
+        productCode "{7D0F9303-6144-4EBC-BC23-9F6E504C3002}"
+        upgradeCode "{8E10A414-7255-4FCD-CD34-A07F615D4002}"
+    }
+    shims {
+        shim "pathman-gui" target="pathman-gui.exe"
+        shim "pathman" target="pathman.exe"
+        shim "path" target="path.exe"
+    }
+    post-install {
+        run "pathman.exe" args="extend sync --scope=user --stub=\"{instdir}\\osh-shim.exe\""
+        run "pathman.exe" args="where-patch install"
+        run "pathman-gui.exe" skip-if-silent=true no-wait=true
+    }
+    pre-uninstall {
+        run "pathman.exe" args="where-patch uninstall"
+    }
+    files {
+        file "pathman-gui.exe"
+        file "pathman.exe"
+        file "path.exe"
+        file "pathman-where.exe"
+        file "profiles.sdl"
+        file "LICENSE"
+        file "VERSION"
+    }
+}

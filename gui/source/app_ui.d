@@ -122,7 +122,7 @@ struct PathmanGuiModel
         info.appId = "pathman-gui";
         info.appName = "Pathman GUI";
         info.appVersion = PATHMAN_VERSION;
-        info.toolkit = "D + dui / dew";
+        info.toolkit = "D + dui / dew (Win32 ClearType GDI)";
         info.repoSlug = "dev-centr/pathman";
         info.wingetId = "DevCentr.PathmanGui";
         info.issuesUrl = "https://github.com/dev-centr/pathman/issues";

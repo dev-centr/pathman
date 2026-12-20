@@ -1,0 +1,39 @@
+installer {
+    name "Pathman"
+    version "0.4.0"
+    id "DevCentr.Pathman"
+    publisher "DevCentr"
+    description "Windows PATH manager with overflow CLI shim extender, PowerShell where patch, and live truncation diagnostics"
+    plugin "nsis"
+    app-kind "cli"
+    exe "pathman.exe"
+    add-to-path true
+    path-mode "shim"
+    shim-scope "user"
+    extras {
+        installDir "$LOCALAPPDATA\\Programs\\DevCentr\\Pathman"
+        outFile "Pathman-0.4.0-windows-x64-setup.exe"
+        requestExecutionLevel "user"
+        productCode "{5B8D71E1-4F22-4C9A-9A01-7D4C3E2A1001}"
+        upgradeCode "{6C9E82F2-5033-4DAB-AB12-8E5D4F3B2001}"
+    }
+    shims {
+        shim "pathman" target="pathman.exe"
+        shim "path" target="path.exe"
+    }
+    post-install {
+        run "pathman.exe" args="extend sync --scope=user --stub=\"{instdir}\\osh-shim.exe\""
+        run "pathman.exe" args="where-patch install"
+    }
+    pre-uninstall {
+        run "pathman.exe" args="where-patch uninstall"
+    }
+    files {
+        file "pathman.exe"
+        file "path.exe"
+        file "pathman-where.exe"
+        file "profiles.sdl"
+        file "LICENSE"
+        file "VERSION"
+    }
+}

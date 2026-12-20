@@ -1,7 +1,10 @@
 module pathman.utils;
 
 /// Product version. Single source of truth is the root VERSION file (skill version-source).
-enum string PATHMAN_VERSION = import("VERSION").strip;
+/// Evaluated inside `pathman` (via a function, not `enum`) so downstream packages that also
+/// put their own `VERSION` file on `stringImportPaths` (e.g. `app-essentials`) cannot shadow it.
+private immutable string _pathmanVersionLiteral = import("VERSION").strip;
+string PATHMAN_VERSION() @safe pure nothrow @nogc { return _pathmanVersionLiteral; }
 
 unittest
 {

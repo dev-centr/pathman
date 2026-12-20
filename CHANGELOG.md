@@ -4,14 +4,24 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-### Added
-- `path` / `pathman` help now prints the CLI version on its title line (`Pathman v0.3.9 - ...`). The version is read from the root `VERSION` file at build time; `packaging/winget/stamp-winget.ps1` generates the `DevCentr.Pathman` winget manifests (schema 1.28.0) from a published release asset. A later change can switch the help version to the prohelp library's consuming-CLI version feature.
-- Release workflow fails when the `vX.Y.Z` tag does not equal `VERSION`.
-- Standardized **Updates & Diagnostics** Settings page in `pathman-gui` backed by `app-essentials` and `dui.updates_diagnostics` (SHA-256 verified GitHub Release updates, rotating logs, redacted debug info clipboard copy/dump export, external log openers) plus `latest.json` (`devcentr.update-feed/v1`) generation in `.github/workflows/release.yml`.
+## [0.4.0] - 2026-12-20
+
+### Fixed
+- Replaced `dew`'s headless `SoftwareBackend` (which renders `DrawOp.TextRun` as flat horizontal bars) with a native Win32 ClearType DIB/GDI `GdiBackend` and `GetTextExtentExPointW` text measurement in `pathman-gui`, restoring crisp readable text across all 6 views with Per-Monitor V2 DPI scaling, Unicode clipboard/text input, `/SUBSYSTEM:WINDOWS`, and `AttachConsole` support for CLI/CI flags.
+- Updated `pathman-gui --headless-test` to verify multi-scanline GDI glyph pixels in the toolbar so text rendering regressions fail CI immediately. Added `--screenshot=<path.bmp>` and `--version`.
+- Fixed the `emit-update-feed.ps1` invocation in `.github/workflows/release.yml` to pass `-App`, `-Version`, `-Repo`, `-Tag`, and scan an isolated `pathman-gui` feed directory, then generate `SHA256SUMS.txt` over all 5 release artifacts.
+- Removed broken relative local-path pins from `dub.selections.json` and bumped `dui` (`v0.1.18`), `dew` (`0.1.19`), `tgc` (`0.2.1`), and `app-essentials` (`ea35981`).
 
 ### Changed
-- Console text follows FreeCLI CLI Output CO-21..CO-24: a Windows console gets UTF-16 through WriteConsoleW and a file or pipe gets raw UTF-8 bytes (no BOM, LF), so non-ASCII text such as Unicode paths no longer shows as mojibake on a legacy code page (437/850). The console code page is never changed (the console is shared with the parent shell, and a killed process cannot restore it). The writer lives in `source/pathman/term.d` until pathman depends on prohelp and can use `prohelp.termout`. `packaging/verify-console-encoding.ps1` checks it in fresh Windows PowerShell 5.1 and pwsh consoles on code page 437. Title text was already ASCII since 0.3.2.
+- Replaced bespoke `packaging/install.ps1` and `packaging/install-gui.ps1` scripts with declarative **Ibex** NSIS installer projects (`packaging/ibex/pathman/installer.kdl` and `packaging/ibex/pathman-gui/installer.kdl`) built by `packaging/build-installers.ps1`, emitting `Pathman-<ver>-windows-x64-setup.exe` and `PathmanGui-<ver>-windows-x64-setup.exe` with SH-n shims, `update-config.kdl`, Start Menu shortcuts, Apps & Features uninstall entries, always-on logs, and `post-install` / `pre-uninstall` hooks for `extend sync` and `where-patch`.
+- Updated `packaging/winget/stamp-winget.ps1` and `.github/workflows/release.yml` (`publish-winget`) for schema `1.28.0` `nullsoft` manifests covering both `DevCentr.Pathman` (`pathman`) and `DevCentr.PathmanGui` (`pathman-gui`).
+- Console text follows FreeCLI CLI Output CO-21..CO-24: a Windows console gets UTF-16 through WriteConsoleW and a file or pipe gets raw UTF-8 bytes (no BOM, LF), so non-ASCII text such as Unicode paths no longer shows as mojibake on a legacy code page (437/850). The console code page is never changed. `packaging/verify-console-encoding.ps1` checks it in fresh Windows PowerShell 5.1 and pwsh consoles on code page 437.
 - `PATHMAN_VERSION` is no longer hand-written in `source/pathman/utils.d`; it comes from `VERSION`.
+
+### Added
+- `path` / `pathman` help now prints the CLI version on its title line (`Pathman v0.4.0 - ...`). The version is read from the root `VERSION` file at build time.
+- Release workflow fails when the `vX.Y.Z` tag does not equal `VERSION`.
+- Standardized **Updates & Diagnostics** Settings page in `pathman-gui` backed by `app-essentials` and `dui.updates_diagnostics` (SHA-256 verified GitHub Release updates, rotating logs, redacted debug info clipboard copy/dump export, external log openers) plus `latest.json` (`devcentr.update-feed/v1`) generation in `.github/workflows/release.yml`.
 
 ## [0.3.8] - 2026-12-01
 

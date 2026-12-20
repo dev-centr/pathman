@@ -23,7 +23,7 @@ jobs:
           $tag = "${{ github.ref_name }}".TrimStart("v")
           if ($want -ne $tag) { throw "Tag v$tag does not match VERSION ($want). Bump VERSION, then tag." }
 
-      - uses: dlang-community/setup-dlang@v1
+      - uses: dlang-community/setup-dlang@v2
         with:
           compiler: ldc-latest
 
@@ -36,7 +36,7 @@ jobs:
           dub build -c osh-shim --compiler=ldc2 --build=release
           dub build -c where-wrapper --compiler=ldc2 --build=release
 
-      - name: Build Pathman GUI (D + dui + dew, separate release artifact) & run headless smoke test
+      - name: Build Pathman GUI (D + dui + dew, Win32 ClearType GDI) & run headless glyph smoke test
         shell: pwsh
         run: |
           dub build pathman:gui --compiler=ldc2 --build=release
@@ -50,47 +50,124 @@ jobs:
           dub test :explorer-fix --compiler=ldc2
           dub build :explorer-fix --compiler=ldc2 --build=release
 
-      - name: Package THREE isolated release ZIPs (CLI, GUI, and Explorer hook kept separate)
+      - name: Build Ibex NSIS installers for DevCentr.Pathman and DevCentr.PathmanGui
         shell: pwsh
         run: |
-          $ver = "${{ github.ref_name }}".TrimStart("v")
-          if (-not $ver) { $ver = "dev" }
+          $ErrorActionPreference = 'Stop'
+          $ver = (Get-Content -Raw VERSION).Trim()
+          choco install nsis --no-progress -y
+          $ibexSrc = Join-Path $env:RUNNER_TEMP 'ibex-src'
+          git clone --depth 1 https://github.com/dev-centr/ibex-install-builder.git $ibexSrc
+          dub build --root="$ibexSrc" --compiler=ldc2 --build=release
+          dub build --root="$ibexSrc" -c osh-shim --compiler=ldc2 --build=release
+          .\packaging\build-installers.ps1 `
+            -Version $ver `
+            -IbexExe (Join-Path $ibexSrc 'ibex.exe') `
+            -StubExe (Join-Path $ibexSrc 'osh-shim.exe') `
+            -OutDir 'dist'
+
+      - name: Package THREE isolated portable release ZIPs (CLI, GUI, and Explorer hook kept separate)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = (Get-Content -Raw VERSION).Trim()
           New-Item -ItemType Directory -Force -Path dist/pathman, dist/pathman-gui, dist/explorer-path-fix | Out-Null
 
-          # Package 1: DevCentr.Pathman (pure Registry CLI + static osh-shim dispatcher + installer — no Explorer hook DLL)
-          Copy-Item pathman.exe, path.exe, osh-shim.exe, pathman-where.exe, profiles.sdl, LICENSE, packaging/install.ps1, packaging/register-osh-shim.ps1 dist/pathman/
+          # Package 1: DevCentr.Pathman (pure Registry CLI + static osh-shim dispatcher — no Explorer hook DLL)
+          Copy-Item pathman.exe, path.exe, osh-shim.exe, pathman-where.exe, profiles.sdl, LICENSE, VERSION dist/pathman/
           Compress-Archive -Path dist/pathman/* -DestinationPath "dist/pathman-$ver-windows-x64.zip" -Force
 
           # Package 2: DevCentr.PathmanGui (standalone D + dui + dew desktop GUI + bundled Pathman CLI — zero external DLLs)
-          Copy-Item pathman-gui.exe, pathman.exe, path.exe, osh-shim.exe, pathman-where.exe, profiles.sdl, LICENSE, packaging/install-gui.ps1, packaging/install.ps1, packaging/register-osh-shim.ps1 dist/pathman-gui/
+          Copy-Item pathman-gui.exe, pathman.exe, path.exe, osh-shim.exe, pathman-where.exe, profiles.sdl, LICENSE, VERSION dist/pathman-gui/
           Compress-Archive -Path dist/pathman-gui/* -DestinationPath "dist/pathman-gui-$ver-windows-x64.zip" -Force
 
           # Package 3: DevCentr.ExplorerPathFix (minimal 2-file standalone Explorer hook)
-          Copy-Item explorer-fix/bin/explorer-path-fix.exe, explorer-fix/bin/explorer-path-fix-hook.dll, LICENSE dist/explorer-path-fix/
+          Copy-Item explorer-fix/bin/explorer-path-fix.exe, explorer-fix/bin/explorer-path-fix-hook.dll, LICENSE, VERSION dist/explorer-path-fix/
           Compress-Archive -Path dist/explorer-path-fix/* -DestinationPath "dist/explorer-path-fix-$ver-windows-x64.zip" -Force
 
-          Get-FileHash dist/*.zip -Algorithm SHA256 | Format-Table -AutoSize
-
-      - name: Emit update feed manifest and checksums
+      - name: Emit update feed manifest (pathman-gui only) and checksums (all 5 artifacts)
         shell: pwsh
         run: |
-          $ver = "${{ github.ref_name }}".TrimStart("v")
-          if (-not $ver) { $ver = "0.0.0-ci" }
+          $ErrorActionPreference = 'Stop'
+          $ver = (Get-Content -Raw VERSION).Trim()
+          $tag = "v$ver"
+          $feedDir = 'dist/feed-gui'
+          New-Item -ItemType Directory -Force -Path $feedDir | Out-Null
+          Copy-Item "dist/PathmanGui-$ver-windows-x64-setup.exe" $feedDir/ -Force
+          Copy-Item "dist/pathman-gui-$ver-windows-x64.zip" $feedDir/ -Force
+
           git clone --depth 1 https://github.com/dev-centr/app-essentials.git "$env:RUNNER_TEMP\app-essentials"
           pwsh -NoProfile -File "$env:RUNNER_TEMP\app-essentials\scripts\emit-update-feed.ps1" `
-            -AppId "pathman-gui" `
+            -App "pathman-gui" `
             -Version $ver `
-            -RepoSlug "dev-centr/pathman" `
-            -ArtifactsDir "dist" `
+            -Repo "dev-centr/pathman" `
+            -Tag $tag `
+            -ArtifactsDir $feedDir `
             -OutDir "dist"
+
+          $allFiles = @(
+            "dist/Pathman-$ver-windows-x64-setup.exe",
+            "dist/PathmanGui-$ver-windows-x64-setup.exe",
+            "dist/pathman-$ver-windows-x64.zip",
+            "dist/pathman-gui-$ver-windows-x64.zip",
+            "dist/explorer-path-fix-$ver-windows-x64.zip"
+          )
+          $sumLines = foreach ($f in $allFiles) {
+            $h = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $(Split-Path $f -Leaf)"
+          }
+          [IO.File]::WriteAllText((Join-Path 'dist' 'SHA256SUMS.txt'), ($sumLines -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
+          Get-Content 'dist/SHA256SUMS.txt'
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
           files: |
+            dist/Pathman-*-windows-x64-setup.exe
+            dist/PathmanGui-*-windows-x64-setup.exe
             dist/pathman-*-windows-x64.zip
             dist/pathman-gui-*-windows-x64.zip
             dist/explorer-path-fix-*-windows-x64.zip
             dist/latest.json
             dist/SHA256SUMS.txt
+
+  publish-winget:
+    name: Publish Winget Packages
+    needs: build-windows-x64
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check WINGET_TOKEN
+        id: gate
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if [ -z "${WINGET_TOKEN:-}" ]; then
+            echo "::warning::WINGET_TOKEN secret missing — skipping winget update."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Submit DevCentr.Pathman to microsoft/winget-pkgs
+        if: steps.gate.outputs.ok == 'true'
+        continue-on-error: true
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: DevCentr.Pathman
+          installers-regex: '^Pathman-.*-windows-x64-setup\.exe$'
+          release-tag: ${{ github.ref_name }}
+          token: ${{ secrets.WINGET_TOKEN }}
+          fork-user: AMDphreak
+      - name: Submit DevCentr.PathmanGui to microsoft/winget-pkgs
+        if: steps.gate.outputs.ok == 'true'
+        continue-on-error: true
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: DevCentr.PathmanGui
+          installers-regex: '^PathmanGui-.*-windows-x64-setup\.exe$'
+          release-tag: ${{ github.ref_name }}
+          token: ${{ secrets.WINGET_TOKEN }}
+          fork-user: AMDphreak
