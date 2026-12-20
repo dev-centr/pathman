@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 PackageIdentifier: DevCentr.Pathman
-PackageVersion: 0.3.8
+PackageVersion: 0.4.0
 PackageLocale: en-US
 Publisher: DevCentr
 PublisherUrl: https://devcentr.org/
@@ -12,7 +12,7 @@ License: MIT
 LicenseUrl: https://github.com/dev-centr/pathman/blob/main/LICENSE
 Copyright: Copyright (c) DevCentr
 ShortDescription: Windows PATH manager with overflow CLI shim extender and live truncation diagnostics.
-Description: Pathman is a Windows PATH management CLI. It lists and edits the Registry PATH, reports truncation and shim-priority health, extends PATH through FreeCLI CLI shims, and fixes the PowerShell where alias. It installs the pathman and path commands.
+Description: Pathman is a Windows PATH management CLI. It lists and edits the Registry PATH, reports truncation and shim-priority health, extends PATH through FreeCLI CLI shims, and fixes the PowerShell where alias. It installs the pathman and path commands via an Ibex NSIS installer.
 Moniker: pathman
 Tags:
   - cli
@@ -20,6 +20,6 @@ Tags:
   - path
   - shim
   - windows
-ReleaseNotesUrl: https://github.com/dev-centr/pathman/releases/tag/v0.3.8
+ReleaseNotesUrl: https://github.com/dev-centr/pathman/releases/tag/v0.4.0
 ManifestType: defaultLocale
 ManifestVersion: 1.28.0
