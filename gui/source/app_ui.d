@@ -2,7 +2,9 @@
 module pathman_gui.app_ui;
 
 import app_essentials;
+import app_essentials.versioning : isNewerVersion;
 import dui;
+import dui.meter : SegmentedMeterBar = MeterBar;
 import dui.updates_diagnostics;
 import pathman.registry;
 import pathman.shims;
@@ -56,10 +58,17 @@ static immutable IconGlyph iconPathmanMark = IconGlyph("pathman-mark", 24f, [
 /// Complete reactive state model for the Pathman desktop GUI.
 struct PathmanGuiModel
 {
-    State!size_t activePage = State!size_t(0); // 0=Overview, 1=PATH, 2=Shims, 3=Conflicts, 4=Lookup
+    State!size_t activePage = State!size_t(0); // 0=Home, 1=PATH, 2=Shims, 3=Conflicts, 4=Lookup, 5=Updates
     State!bool darkMode = State!bool(true);
     State!string statusMsg = State!string("Ready");
     State!int refreshTick = State!int(0);
+    State!float homeScrollY = State!float(0);
+
+    // Rimless chrome & meter presentation
+    WindowControlActions windowControls;
+    MeterStyle headroomMeterStyle = MeterStyle.segmentedRounded;
+    string simulatedUpdateVersion;
+    void delegate() @trusted nothrow onBackgroundStateChanged;
 
     // PATH Entries page
     State!size_t pathFilterTab = State!size_t(0); // 0=All, 1=System, 2=User, 3=Overflowed, 4=Missing
@@ -122,6 +131,7 @@ struct PathmanGuiModel
         app.bind(darkMode);
         app.bind(statusMsg);
         app.bind(refreshTick);
+        app.bind(homeScrollY);
         app.bind(pathFilterTab);
         app.bind(pathSearch);
         app.bind(selectedPathRow);
@@ -172,6 +182,32 @@ struct PathmanGuiModel
                 PostQuitMessage(0);
             }
         };
+        essentials.onStateChanged = () @trusted {
+            if (selfPtr.onBackgroundStateChanged !is null)
+                selfPtr.onBackgroundStateChanged();
+        };
+    }
+
+    bool hasUpdateAvailable(out string latestVer) @trusted
+    {
+        if (simulatedUpdateVersion.length > 0)
+        {
+            latestVer = simulatedUpdateVersion;
+            return true;
+        }
+        if (essentials is null)
+            return false;
+        auto snap = essentials.snapshot();
+        if (snap.latestVersion.length > 0
+            && isNewerVersion(snap.latestVersion, snap.currentVersion)
+            && (snap.updateStatus == "update_available"
+                || snap.updateStatus == "ready_to_apply"
+                || snap.updateStatus == "managed_externally"))
+        {
+            latestVer = snap.latestVersion;
+            return true;
+        }
+        return false;
     }
 
     void onScrollWheel(float deltaY) @safe
@@ -184,6 +220,7 @@ struct PathmanGuiModel
         }
         switch (activePage.value)
         {
+            case 0: adjust(homeScrollY); break;
             case 1: adjust(pathScrollY); break;
             case 2: adjust(shimScrollY); break;
             case 3: adjust(conflictScrollY); break;
@@ -525,22 +562,71 @@ struct PathmanGuiModel
 
     // ---- Views ----
 
+    private Widget buildSidebar(const(char)[][] items) @trusted
+    {
+        Widget[] navRows;
+        navRows.reserve(items.length);
+        auto ptr = &activePage;
+        foreach (idx, item; items)
+        {
+            const isSelected = activePage.value == idx;
+            navRows ~= StyledButton(item, ButtonVariant.plain, () @trusted {
+                *ptr = idx;
+            }, false, isSelected).width(Length.percent(100));
+        }
+
+        string latestVer;
+        const bool updateAvail = hasUpdateAvailable(latestVer);
+        Widget[] footerKids = [
+            Tooltip(Label("v" ~ PATHMAN_VERSION, LabelStyle.tertiary),
+                "Pathman GUI v" ~ PATHMAN_VERSION),
+            Spacer(),
+        ];
+        if (updateAvail)
+        {
+            footerKids ~= VectorIconButton(
+                lucideCircleArrowUp(),
+                () @trusted {
+                    activePage = 5;
+                    statusMsg = format("Update v%s available — review in Updates & Diagnostics.", latestVer);
+                },
+                ButtonVariant.accent,
+                false,
+                26,
+                15,
+                SurfaceRole.badgeAccent,
+                format("Update available: v%s — click to view", latestVer)
+            );
+        }
+
+        auto navStack = VStack(navRows)
+            .spacing(4)
+            .padding(8)
+            .width(Length.percent(100))
+            .flexGrow(1)
+            .alignItems(AlignItems.Stretch);
+
+        auto footerBar = HStack(footerKids)
+            .height(42)
+            .paddingXY(12, 6)
+            .width(Length.percent(100))
+            .alignItems(AlignItems.Center);
+
+        return hintSurface(
+            VStack(navStack, Separator(false), footerBar)
+                .width(216)
+                .height(Length.percent(100))
+                .alignItems(AlignItems.Stretch),
+            SurfaceRole.sidebar,
+            false
+        );
+    }
+
     Widget buildRoot(ref UiBuilder ui) @trusted
     {
-        bool shimTopOk = (shimBaseIdx == 0 && shimAutoIdx == 1);
-        auto lenVariant = (combinedLen > 4094) ? BadgeVariant.destructive
-            : (combinedLen >= 3500) ? BadgeVariant.accent : BadgeVariant.secondary;
-
-        auto shimBadge = shimTopOk
-            ? Badge("Shims: Top Priority", BadgeVariant.secondary)
-            : Badge("Shims: Unprioritized!", BadgeVariant.destructive);
         Widget[] leftKids = [
             VectorIcon(&iconPathmanMark, 20),
             Label("Pathman", LabelStyle.title3),
-            Tooltip(Badge("v" ~ PATHMAN_VERSION, BadgeVariant.accent), "Installed Pathman version"),
-            Tooltip(Badge(format("%d / 4094 chars", combinedLen), lenVariant),
-                "Combined Machine + User PATH length vs Windows Explorer 4,094-char cliff"),
-            Tooltip(shimBadge, "FreeCLI CLI Shim directory priority (SH-1 / SH-17)"),
         ];
         Widget[] rightKids = [
             VectorIconButton(lucideRefreshCw(), () { refreshAll(); statusMsg = "Refreshed live Registry PATH."; },
@@ -548,10 +634,10 @@ struct PathmanGuiModel
                 "Refresh live Registry PATH"),
             ThemeToggleButton(darkMode.value, () { toggleTheme(); }),
         ];
-        auto topBar = WindowTitleBar(WindowChromeMode.native_, leftKids, rightKids);
+        auto topBar = WindowTitleBar(WindowChromeMode.rimless, leftKids, rightKids, windowControls);
 
         const(char)[][] navItems = [
-            "Overview",
+            "Home",
             format("PATH Entries (%d)", rawEntries.length),
             format("Overflow Shims (%d)", autoShims.length),
             format("Conflicts (%d)", conflicts.length),
@@ -559,7 +645,7 @@ struct PathmanGuiModel
             "Updates & Diagnostics",
         ];
 
-        auto sidebar = Sidebar(navItems, activePage, 200);
+        auto sidebar = buildSidebar(navItems);
 
         Widget activeContent = PageStack(
             activePage.value,
@@ -573,13 +659,13 @@ struct PathmanGuiModel
 
         auto bodySplit = SplitView(
             sidebar,
-            Container(activeContent).padding(16).width(Length.percent(100)).height(Length.percent(100))
+            Container(activeContent).paddingXY(16, 12).width(Length.percent(100)).height(Length.percent(100))
         );
 
         auto footer = StatusBar(
             Label(statusMsg.value, LabelStyle.secondary),
-            Label(format("Machine %d + User %d = %d chars | %d auto-shims | %d conflicts",
-                machineLen, userLen, combinedLen, autoShims.length, conflicts.length), LabelStyle.tertiary)
+            Label(format("Machine %d + User %d chars | %d shims | %d conflicts",
+                machineLen, userLen, autoShims.length, conflicts.length), LabelStyle.tertiary)
         );
 
         return hintSurface(
@@ -594,72 +680,128 @@ struct PathmanGuiModel
     private Widget buildOverviewPage() @trusted
     {
         float pct = cast(float) combinedLen / 4094.0f;
+        int pctInt = cast(int)(pct * 100.0f + 0.5f);
         bool shimTopOk = (shimBaseIdx == 0 && shimAutoIdx == 1);
         bool psPatched = whereStatus.ps51Patched || whereStatus.pwsh7Patched;
 
+        auto intro = VStack(
+            Label("Welcome to Pathman", LabelStyle.title1),
+            Label("Windows combines your System and User PATH lists to locate command-line tools. When that combined list grows too long, later folders can silently stop working — Pathman tracks your headroom and keeps every tool reachable.",
+                LabelStyle.secondary).wrap(true).width(Length.percent(100))
+        ).spacing(4).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+
+        string headroomNote;
+        if (combinedLen > 4094)
+            headroomNote = format("Your combined PATH is over the 4,094-character Windows limit (System %d + User %d chars). Use Overflow Shims or remove unused entries so commands stop getting dropped.",
+                machineLen, userLen);
+        else if (combinedLen >= 3070)
+            headroomNote = format("Getting close to the 4,094-character Windows Explorer limit (System %d + User %d chars, live process %d chars). Overflow Shims keep your tools safe.",
+                machineLen, userLen, processLen);
+        else
+            headroomNote = format("Plenty of breathing room below the 4,094-character Windows limit (System %d + User %d chars, live process %d chars).",
+                machineLen, userLen, processLen);
+
+        Widget[] statPills = [
+            Badge(format("%d %s", rawEntries.length, rawEntries.length == 1 ? "folder" : "folders"), BadgeVariant.secondary),
+        ];
+        if (droppedCount > 0)
+            statPills ~= Badge(format("%d dropped", droppedCount), BadgeVariant.destructive);
+        if (overflowedDirCount > 0)
+            statPills ~= Badge(format("%d past cutoff", overflowedDirCount), BadgeVariant.accent);
+        if (duplicateDirCount > 0)
+            statPills ~= Badge(format("%d %s", duplicateDirCount, duplicateDirCount == 1 ? "duplicate" : "duplicates"), BadgeVariant.outline);
+        if (missingDirCount > 0)
+            statPills ~= Badge(format("%d missing", missingDirCount), BadgeVariant.outline);
+        statPills ~= Spacer();
+        statPills ~= StyledButton("Manage PATH Entries", ButtonVariant.bordered, () { activePage = 1; });
+
         auto healthCard = Card(
-            CardHeader("Windows PATH Headroom (4,094-char Explorer Cliff)",
-                format("Machine: %d chars | User: %d chars | Combined: %d chars | Live Process: %d chars",
-                    machineLen, userLen, combinedLen, processLen)),
-            ProgressBar(pct, 10),
-            HStack(
-                Badge(format("Dropped: %d", droppedCount), droppedCount > 0 ? BadgeVariant.destructive : BadgeVariant.secondary),
-                Badge(format("Duplicates: %d", duplicateDirCount), duplicateDirCount > 0 ? BadgeVariant.accent : BadgeVariant.secondary),
-                Badge(format("Missing Dirs: %d", missingDirCount), missingDirCount > 0 ? BadgeVariant.accent : BadgeVariant.secondary),
-                Badge(format("Overflowed (>2047): %d", overflowedDirCount), overflowedDirCount > 0 ? BadgeVariant.accent : BadgeVariant.secondary),
-                Spacer()
-            ).spacing(8)
+            WideRow(
+                Label("Windows PATH Headroom", LabelStyle.title3),
+                Spacer(),
+                Label(format("%d / 4,094 chars (%d%%)", combinedLen, pctInt), LabelStyle.headline)
+            ),
+            SegmentedMeterBar(pct, headroomMeterStyle, MeterTone.autoThreshold, 18f, 24),
+            Label(headroomNote, LabelStyle.secondary).wrap(true).width(Length.percent(100)),
+            HStack(statPills).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center)
         );
 
-        auto shimAlert = shimTopOk
-            ? Alert("FreeCLI CLI Shims at Top Priority (SH-1 / SH-17)",
-                format("Base (%s) is at index 0 and auto (%s) is at index 1.", baseShimDir, autoShimDir),
-                AlertVariant.success)
-            : Alert("Shim Folders Not at Top of User PATH",
-                format("Detected base idx=%d, auto idx=%d. Promote to indices 0 and 1 so shims never get truncated.", shimBaseIdx, shimAutoIdx),
+        Widget[] shimBody = [
+            CardHeader("Overflow Shims", "Automatic shortcuts that rescue tools when PATH gets too long."),
+            Label("When PATH passes Windows' cutoff, folders near the end can disappear from new terminals. Pathman puts tiny shims inside one top-priority folder so those commands still run everywhere.",
+                LabelStyle.secondary).wrap(true).width(Length.percent(100)),
+        ];
+        Widget[] shimActions;
+        if (shimTopOk)
+        {
+            shimBody ~= Label(format("Active — %d %s protecting %d overflowed %s and %d extended %s.",
+                autoShims.length, autoShims.length == 1 ? "shim" : "shims",
+                overflowedDirCount, overflowedDirCount == 1 ? "folder" : "folders",
+                extendedDirs.length, extendedDirs.length == 1 ? "folder" : "folders"), LabelStyle.caption);
+        }
+        else
+        {
+            shimBody ~= Alert("Shim folder isn't at the front of User PATH yet",
+                format("Currently at position #%d (auto #%d). Moving it to the front ensures Windows never drops your shims.",
+                    shimBaseIdx + 1, shimAutoIdx + 1),
                 AlertVariant.warning);
+            shimActions ~= StyledButton("Move Shims to Top", ButtonVariant.accent, () { actionFixShimPriority(); });
+        }
+        shimActions ~= StyledButton("Sync Overflow Shims", shimTopOk ? ButtonVariant.accent : ButtonVariant.bordered, () { actionExtendSync(); });
+        shimActions ~= StyledButton("Browse Shims", ButtonVariant.bordered, () { activePage = 2; });
+        if (conflicts.length > 0)
+            shimActions ~= StyledButton(format("Review Conflicts (%d)", conflicts.length), ButtonVariant.plain, () { activePage = 3; });
+        shimActions ~= Spacer();
+        shimBody ~= HStack(shimActions).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center);
+        auto shimsCard = Card(shimBody);
 
-        auto shimsCard = Card(
-            CardHeader("Overflow Auto-Shims & Priority",
-                format("%d active auto-shim(s) protecting %d overflowed PATH dir(s) + %d extended dir(s).",
-                    autoShims.length, overflowedDirCount, extendedDirs.length)),
-            shimAlert,
-            HStack(
-                StyledButton("Fix Shim Priority", shimTopOk ? ButtonVariant.bordered : ButtonVariant.accent, () { actionFixShimPriority(); }),
-                StyledButton("Sync Overflow Shims", ButtonVariant.accent, () { actionExtendSync(); }),
-                StyledButton("View Conflicts", ButtonVariant.bordered, () { activePage = 3; }),
-                Spacer()
-            ).spacing(8)
+        Widget[] whereBody = [
+            CardHeader("PowerShell where Fix", "Make 'where <tool>' actually find executables in PowerShell."),
+            Label("Unlike Command Prompt, PowerShell aliases 'where' to Where-Object, so running 'where git' returns nothing. Pathman patches your PowerShell profile while keeping '| where { ... }' pipelines intact.",
+                LabelStyle.secondary).wrap(true).width(Length.percent(100)),
+        ];
+        if (psPatched)
+        {
+            whereBody ~= Label(format("Active — PS 5.1: %s, PowerShell 7: %s, machine where.exe: %s.",
+                whereStatus.ps51Patched ? "patched" : "not patched",
+                whereStatus.pwsh7Patched ? "patched" : "not patched",
+                whereStatus.machineWhereInstalled ? "installed" : "not installed"), LabelStyle.caption);
+        }
+        else
+        {
+            whereBody ~= Alert("Not patched yet",
+                "Apply the profile patch so 'where <command>' works seamlessly in both PowerShell 5.1 and PowerShell 7.",
+                AlertVariant.info);
+        }
+        Widget[] whereActions = [
+            StyledButton(psPatched ? "Reapply Patch" : "Patch PowerShell where", ButtonVariant.accent, () { actionInstallWherePatch(); }),
+        ];
+        if (psPatched)
+            whereActions ~= StyledButton("Uninstall Patch", ButtonVariant.bordered, () { actionUninstallWherePatch(); });
+        whereActions ~= StyledButton("Preview Notice", ButtonVariant.plain, () { actionTestWhereNotice(); });
+        whereActions ~= Spacer();
+        whereBody ~= HStack(whereActions).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center);
+        auto whereCard = Card(whereBody);
+
+        auto lookupCallout = Card(
+            WideRow(
+                Label("Not sure which copy of a command runs first?", LabelStyle.headline),
+                Label("Check shadowed binaries and resolution order.", LabelStyle.secondary),
+                Spacer(),
+                StyledButton("Open Command Lookup", ButtonVariant.bordered, () { activePage = 4; })
+            )
         );
 
-        auto whereAlert = psPatched
-            ? Alert("PowerShell / pwsh `where` Patch Active",
-                format("PS 5.1: %s | pwsh 7: %s | Machine where.exe: %s | Modal Notice: %s",
-                    whereStatus.ps51Patched ? "PATCHED" : "no",
-                    whereStatus.pwsh7Patched ? "PATCHED" : "no",
-                    whereStatus.machineWhereInstalled ? "installed" : "not installed",
-                    whereStatus.noticeDismissed ? "dismissed" : "active"),
-                AlertVariant.info)
-            : Alert("PowerShell `where` Alias Is Unpatched",
-                "PowerShell aliases `where` to Where-Object so `where <cmd>` returns nothing. Patch PS 5.1 & pwsh 7 while keeping `| where { ... }` pipelines working.",
-                AlertVariant.warning);
+        auto sectionTitle = Label("How Pathman Keeps Your Tools Working", LabelStyle.title3);
 
-        auto whereCard = Card(
-            CardHeader("PowerShell `where` Patch & Modal Tip",
-                "Fixes `where <cmd>` in PowerShell & pwsh (cmd.exe already worked natively)."),
-            whereAlert,
-            HStack(
-                StyledButton(psPatched ? "Repair / Reapply Patch" : "Install PowerShell Patch", ButtonVariant.accent, () { actionInstallWherePatch(); }),
-                StyledButton("Uninstall Patch", ButtonVariant.bordered, () { actionUninstallWherePatch(); }, !psPatched),
-                StyledButton("Preview Modal Dialog", ButtonVariant.plain, () { actionTestWhereNotice(); }),
-                Spacer()
-            ).spacing(8)
-        );
-
-        return VStack(healthCard, shimsCard, whereCard)
-            .spacing(12)
-            .width(Length.percent(100))
-            .alignItems(AlignItems.Stretch);
+        return ScrollPanel(homeScrollY, 580,
+            intro,
+            healthCard,
+            sectionTitle,
+            shimsCard,
+            whereCard,
+            lookupCallout
+        ).spacing(10).padding(0).width(Length.percent(100)).height(Length.percent(100));
     }
 
     private Widget buildPathEntriesPage() @trusted
@@ -717,12 +859,15 @@ struct PathmanGuiModel
     {
         const(char)[][] modes = ["Overflow Only (>2,047)", "All Non-System PATH"];
 
+        bool shimTopOk = (shimBaseIdx == 0 && shimAutoIdx == 1);
         auto controls = Card(
             CardHeader("Auto-Shim Sync Engine (<shim-dir>\\auto)",
-                format("Base: %s  |  Auto: %s", baseShimDir, autoShimDir)),
+                format("Base idx #%d: %s  |  Auto idx #%d: %s",
+                    shimBaseIdx + 1, baseShimDir, shimAutoIdx + 1, autoShimDir)),
             HStack(
                 SegmentedControl(modes, extendModeIdx),
                 Spacer(),
+                StyledButton("Fix Shim Priority", shimTopOk ? ButtonVariant.bordered : ButtonVariant.accent, () { actionFixShimPriority(); }),
                 StyledButton("Sync Now", ButtonVariant.accent, () { actionExtendSync(); }),
                 StyledButton("Clear Auto Shims", ButtonVariant.destructive, () { actionClearAutoShims(); }, autoShims.length == 0)
             ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center)

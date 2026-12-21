@@ -7,6 +7,13 @@ module pathman_gui.win32_host;
 import dui;
 import std.stdio : stderr;
 
+/// Window control and background-refresh bridge exposed by the Win32 rimless host.
+struct Win32WindowBridge
+{
+    WindowControlActions controls;
+    void delegate() @trusted nothrow postRefresh;
+}
+
 version (Windows)
 {
     import core.sys.windows.windows;
@@ -15,8 +22,12 @@ version (Windows)
     import std.utf : toUTF16z;
 
     private enum UINT WM_DISPLAYCHANGE_ = 0x007E;
+    private enum UINT WM_NCCALCSIZE_ = 0x0083;
+    private enum UINT WM_NCHITTEST_ = 0x0084;
+    private enum UINT WM_NCACTIVATE_ = 0x0086;
     private enum UINT WM_DPICHANGED_ = 0x02E0;
     private enum UINT WM_MOUSELEAVE_ = 0x02A3;
+    private enum UINT WM_APP_REFRESH = WM_APP + 1;
     private enum DWORD TME_LEAVE_ = 0x00000002;
     private enum UINT WM_SETICON_ = 0x0080;
     private enum WPARAM ICON_SMALL_ = 0;
@@ -28,7 +39,28 @@ version (Windows)
     private enum WPARAM VK_OEM_PLUS_ = 0xBB;
     private enum WPARAM VK_OEM_MINUS_ = 0xBD;
     private enum DWORD DWMWA_USE_IMMERSIVE_DARK_MODE_ATTR = 20;
+    private enum DWORD DWMWA_WINDOW_CORNER_PREFERENCE_ = 33;
+    private enum DWORD DWMWCP_ROUND_ = 2;
+    private enum DWORD DWMWA_CAPTION_COLOR_ = 35;
     private enum int CLEARTYPE_NATURAL_QUALITY_ = 6;
+    private enum int SW_MINIMIZE_ = 6;
+    private enum int SW_MAXIMIZE_ = 3;
+    private enum int SW_RESTORE_ = 9;
+    private enum LRESULT HTCLIENT_ = 1;
+    private enum LRESULT HTCAPTION_ = 2;
+    private enum LRESULT HTLEFT_ = 10;
+    private enum LRESULT HTRIGHT_ = 11;
+    private enum LRESULT HTTOP_ = 12;
+    private enum LRESULT HTTOPLEFT_ = 13;
+    private enum LRESULT HTTOPRIGHT_ = 14;
+    private enum LRESULT HTBOTTOM_ = 15;
+    private enum LRESULT HTBOTTOMLEFT_ = 16;
+    private enum LRESULT HTBOTTOMRIGHT_ = 17;
+
+    private struct MARGINS_
+    {
+        int cxLeftWidth, cxRightWidth, cyTopHeight, cyBottomHeight;
+    }
 
     private struct MONITORINFO_
     {
@@ -55,7 +87,9 @@ version (Windows)
         alias SetDpiCtxFn = BOOL function(HANDLE);
         alias GetDpiForWindowFn = UINT function(HWND);
         HRESULT DwmSetWindowAttribute(HWND hwnd, DWORD dwAttribute, const(void)* pvAttribute, DWORD cbAttribute);
+        HRESULT DwmExtendFrameIntoClientArea(HWND hwnd, const(MARGINS_)* pMarInset);
         BOOL SetProcessDPIAware();
+        BOOL IsZoomed(HWND);
         ulong GetTickCount64();
         BOOL GetTextExtentExPointW(HDC, LPCWSTR, int, int, LPINT, LPINT, LPSIZE);
         HMONITOR MonitorFromWindow(HWND, DWORD);
@@ -795,7 +829,9 @@ version (Windows)
         GdiBackend backend;
         HWND hwnd;
         void delegate(float deltaY) @safe onWheel;
+        void delegate(bool isMaximized) @trusted onMaximizedChanged;
         bool lastDarkTitlebar;
+        bool lastMaximized;
         bool trackingMouseLeave;
         float scale = 1.0f;
         bool buttonHeld;
@@ -821,6 +857,16 @@ version (Windows)
         return 96.0f;
     }
 
+    private void enableRimlessChrome(HWND hwnd) @trusted nothrow
+    {
+        if (hwnd is null)
+            return;
+        MARGINS_ m = MARGINS_(0, 0, 0, 1);
+        DwmExtendFrameIntoClientArea(hwnd, &m);
+        DWORD roundPref = DWMWCP_ROUND_;
+        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE_, &roundPref, DWORD.sizeof);
+    }
+
     private void syncTitlebarTheme(HostContext* ctx) @trusted
     {
         if (ctx is null || ctx.hwnd is null || ctx.app is null)
@@ -831,6 +877,41 @@ version (Windows)
         ctx.lastDarkTitlebar = isDark;
         BOOL val = isDark ? TRUE : FALSE;
         DwmSetWindowAttribute(ctx.hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_ATTR, &val, val.sizeof);
+        const bg = ctx.app.theme.current.colors.windowBackground;
+        DWORD cap = RGB(bg.r, bg.g, bg.b);
+        DwmSetWindowAttribute(ctx.hwnd, DWMWA_CAPTION_COLOR_, &cap, DWORD.sizeof);
+    }
+
+    private LRESULT rimlessHitTest(HostContext* ctx, LPARAM lp) @trusted
+    {
+        POINT pt = POINT(cast(short) LOWORD(lp), cast(short) HIWORD(lp));
+        RECT wr;
+        GetWindowRect(ctx.hwnd, &wr);
+        if (!IsZoomed(ctx.hwnd))
+        {
+            const border = max(5, cast(int)(6 * ctx.scale));
+            const left = pt.x < wr.left + border;
+            const right = pt.x >= wr.right - border;
+            const top = pt.y < wr.top + border;
+            const bottom = pt.y >= wr.bottom - border;
+            if (top && left) return HTTOPLEFT_;
+            if (top && right) return HTTOPRIGHT_;
+            if (bottom && left) return HTBOTTOMLEFT_;
+            if (bottom && right) return HTBOTTOMRIGHT_;
+            if (left) return HTLEFT_;
+            if (right) return HTRIGHT_;
+            if (top) return HTTOP_;
+            if (bottom) return HTBOTTOM_;
+        }
+        POINT cpt = pt;
+        ScreenToClient(ctx.hwnd, &cpt);
+        const eff = ctx.effectiveScale();
+        const lx = cpt.x / eff;
+        const ly = cpt.y / eff;
+        const role = hitTestWindowRole(ctx.app.dew.ui.store, ctx.app.dew.root, lx, ly);
+        if (role == HitTestRole.caption)
+            return HTCAPTION_;
+        return HTCLIENT_;
     }
 
     private void invalidateHost(HostContext* ctx) @trusted nothrow
@@ -989,9 +1070,43 @@ version (Windows)
 
             switch (msg)
             {
+                case WM_NCCALCSIZE_:
+                    if (wp != 0)
+                    {
+                        if (IsZoomed(hwnd))
+                        {
+                            auto p = cast(NCCALCSIZE_PARAMS*) lp;
+                            auto mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST_);
+                            MONITORINFO_ mi;
+                            mi.cbSize = MONITORINFO_.sizeof;
+                            if (mon !is null && GetMonitorInfoW(mon, &mi))
+                                p.rgrc[0] = mi.rcWork;
+                        }
+                        return 0;
+                    }
+                    break;
+
+                case WM_NCACTIVATE_:
+                    return TRUE;
+
+                case WM_NCHITTEST_:
+                    return rimlessHitTest(ctx, lp);
+
+                case WM_APP_REFRESH:
+                    ctx.app.requestRebuild();
+                    invalidateHost(ctx);
+                    return 0;
+
                 case WM_SIZE:
                     if (wp != SIZE_MINIMIZED)
                     {
+                        const bool isMax = IsZoomed(hwnd) != 0;
+                        if (isMax != ctx.lastMaximized)
+                        {
+                            ctx.lastMaximized = isMax;
+                            if (ctx.onMaximizedChanged !is null)
+                                ctx.onMaximizedChanged(isMax);
+                        }
                         syncClientSize(ctx);
                         invalidateHost(ctx);
                     }
@@ -1225,13 +1340,15 @@ version (Windows)
         }
     }
 
-    /// Launch a native Win32 desktop window running `app` with ClearType GDI rendering.
+    /// Launch a native rimless Win32 desktop window running `app` with ClearType GDI rendering.
     void runWin32DesktopWindow(
         ref DuiApp app,
         string title,
         uint winW = 1120,
         uint winH = 740,
-        void delegate(float deltaY) @safe onWheel = null
+        void delegate(float deltaY) @safe onWheel = null,
+        void delegate(Win32WindowBridge bridge) @trusted onBridge = null,
+        void delegate(bool isMaximized) @trusted onMaximizedChanged = null
     ) @trusted
     {
         auto u32 = LoadLibraryW("user32.dll"w.ptr);
@@ -1271,16 +1388,15 @@ version (Windows)
         ctx.app = &app;
         ctx.backend = gdi;
         ctx.onWheel = onWheel;
+        ctx.onMaximizedChanged = onMaximizedChanged;
         ctx.lastDarkTitlebar = false;
         g_ctx = &ctx;
         scope (exit) g_ctx = null;
 
         RECT wa;
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
-        RECT adj = RECT(0, 0, cast(LONG) winW, cast(LONG) winH);
-        AdjustWindowRect(&adj, WS_OVERLAPPEDWINDOW, FALSE);
-        const int ww = min(adj.right - adj.left, wa.right - wa.left);
-        const int wh = min(adj.bottom - adj.top, wa.bottom - wa.top);
+        const int ww = min(cast(int) winW, wa.right - wa.left);
+        const int wh = min(cast(int) winH, wa.bottom - wa.top);
         const int x = wa.left + (wa.right - wa.left - ww) / 2;
         const int y = wa.top + (wa.bottom - wa.top - wh) / 2;
 
@@ -1298,6 +1414,10 @@ version (Windows)
             return;
         }
         ctx.hwnd = hwnd;
+        enableRimlessChrome(hwnd);
+        SetWindowPos(hwnd, null, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+
         if (appIcon !is null)
         {
             SendMessageW(hwnd, WM_SETICON_, ICON_BIG_, cast(LPARAM) appIcon);
@@ -1306,6 +1426,25 @@ version (Windows)
         ctx.scale = dpiFor(hwnd) / 96.0f;
         syncMonitorResolution(&ctx);
         gMeasureScale = ctx.effectiveScale();
+
+        if (onBridge !is null)
+        {
+            Win32WindowBridge bridge;
+            bridge.controls.onMinimize = () @trusted {
+                if (hwnd !is null) ShowWindow(hwnd, SW_MINIMIZE_);
+            };
+            bridge.controls.onMaximizeRestore = () @trusted {
+                if (hwnd !is null) ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE_ : SW_MAXIMIZE_);
+            };
+            bridge.controls.onClose = () @trusted {
+                if (hwnd !is null) PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            };
+            bridge.controls.isMaximized = IsZoomed(hwnd) != 0;
+            bridge.postRefresh = () @trusted nothrow {
+                if (hwnd !is null) PostMessageW(hwnd, WM_APP_REFRESH, 0, 0);
+            };
+            onBridge(bridge);
+        }
 
         SetTimer(hwnd, 1, 16, null);
         scope (exit) KillTimer(hwnd, 1);

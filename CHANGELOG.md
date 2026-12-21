@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-21
+
+### Added
+- Switched `pathman-gui` to **rimless window chrome** (`WindowChromeMode.rimless` with DWM rounded corners, drop shadow, resize borders, maximized work-area clamp, drag caption, and themed min/max/restore/close controls).
+- Adopted the new thicker segmented `MeterBar` from `dui v0.1.22` (`MeterStyle.segmentedRounded` with `MeterTone.autoThreshold`, plus `segmentedSquared` / `continuous` / `continuousSquared` preview support) with pronounced empty-track contrast in both dark and light themes.
+- Added a fixed bottom-left sidebar footer displaying the installed app version (`v0.6.0`) and a right-aligned **Update available** icon button (`lucideCircleArrowUp()`) with hover tooltip whenever `app-essentials` detects a newer release.
+- Wired a lightweight startup background update check when auto-check is enabled, posting a thread-safe UI refresh (`WM_APP_REFRESH`) on completion.
+- Added `--screenshot-light`, `--screenshot-meter=<rounded|squared|continuous|continuous-squared>`, `--screenshot-update=<ver>`, and `--screenshot-tooltip=update` flags for visual verification.
+
+### Changed
+- Decluttered the `44px` top bar to replace traditional OS chrome cleanly: logo + `"Pathman"` on the left, Refresh + ThemeToggle + window controls on the right. Moved the literal PATH headroom ratio (`X / 4,094 chars`) into the PATH Headroom section and removed the cryptic `"Shims: Top Priority"` badge from the top bar.
+- Redesigned the **Home** page into a scrollable, beginner-friendly, page-like introduction to Windows `PATH`, the 4,094-char limit, overflow shims, and the PowerShell `where` fix, weaving technical shim-priority details and controls into the **Overflow Shims** page where they belong.
+- Updated `dui` dependency to `v0.1.22`.
+
 ## [0.5.1] - 2026-12-21
 
 ### Fixed

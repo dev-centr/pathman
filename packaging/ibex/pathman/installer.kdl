@@ -1,6 +1,6 @@
 installer {
     name "Pathman"
-    version "0.5.1"
+    version "0.6.0"
     id "DevCentr.Pathman"
     publisher "DevCentr"
     description "Windows PATH manager with overflow CLI shim extender, PowerShell where patch, and live truncation diagnostics"
@@ -12,7 +12,7 @@ installer {
     shim-scope "user"
     extras {
         installDir "$LOCALAPPDATA\\Programs\\DevCentr\\Pathman"
-        outFile "Pathman-0.5.1-windows-x64-setup.exe"
+        outFile "Pathman-0.6.0-windows-x64-setup.exe"
         requestExecutionLevel "user"
         productCode "{5B8D71E1-4F22-4C9A-9A01-7D4C3E2A1001}"
         upgradeCode "{6C9E82F2-5033-4DAB-AB12-8E5D4F3B2001}"

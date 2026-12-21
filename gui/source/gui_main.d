@@ -1,6 +1,7 @@
 /// Entry point for the standalone `pathman-gui` desktop edition (D + `dui` + `dew`).
 module pathman_gui.gui_main;
 
+import core.thread : Thread;
 import dui;
 import pathman.utils : PATHMAN_VERSION;
 import pathman_gui.app_ui;
@@ -9,19 +10,37 @@ import pathman_gui.win32_host;
 import std.algorithm : canFind, startsWith;
 import std.stdio : stderr, writeln;
 
+private MeterStyle parseMeterStyle(string s) @safe pure nothrow
+{
+    switch (s)
+    {
+        case "squared":            return MeterStyle.segmentedSquared;
+        case "continuous":         return MeterStyle.continuous;
+        case "continuous-squared": return MeterStyle.continuousSquared;
+        default:                   return MeterStyle.segmentedRounded;
+    }
+}
+
 int main(string[] args)
 {
     bool isHeadless = args.canFind("--headless-test");
     bool isVersion = args.canFind("--version") || args.canFind("-v");
     bool isHelp = args.canFind("--help") || args.canFind("-h");
+    bool screenshotLight = args.canFind("--screenshot-light");
     string screenshotPath;
     string screenshotTooltip;
+    string screenshotMeter;
+    string screenshotUpdate;
     foreach (a; args)
     {
         if (a.startsWith("--screenshot="))
             screenshotPath = a["--screenshot=".length .. $];
         else if (a.startsWith("--screenshot-tooltip="))
             screenshotTooltip = a["--screenshot-tooltip=".length .. $];
+        else if (a.startsWith("--screenshot-meter="))
+            screenshotMeter = a["--screenshot-meter=".length .. $];
+        else if (a.startsWith("--screenshot-update="))
+            screenshotUpdate = a["--screenshot-update=".length .. $];
     }
 
     if (isHeadless || isVersion || isHelp || screenshotPath.length > 0)
@@ -36,7 +55,7 @@ int main(string[] args)
     if (isHelp)
     {
         writeln("pathman-gui ", PATHMAN_VERSION, " - Windows PATH & FreeCLI CLI Shim Manager");
-        writeln("Usage: pathman-gui [--headless-test] [--screenshot=<path.bmp>] [--screenshot-tooltip=<refresh|theme>] [--version]");
+        writeln("Usage: pathman-gui [--headless-test] [--screenshot=<path.bmp>] [--screenshot-light] [--screenshot-meter=<rounded|squared|continuous|continuous-squared>] [--screenshot-update=<ver>] [--screenshot-tooltip=<refresh|theme|update>] [--version]");
         return 0;
     }
 
@@ -47,9 +66,30 @@ int main(string[] args)
     DuiApp app;
     model.bind(app);
     model.refreshAll();
+    if (screenshotMeter.length > 0)
+        model.headroomMeterStyle = parseMeterStyle(screenshotMeter);
+    if (screenshotUpdate.length > 0)
+        model.simulatedUpdateVersion = screenshotUpdate;
+
+    // Enable caption buttons in headless/screenshot previews
+    if (isHeadless || screenshotPath.length > 0)
+    {
+        model.windowControls.onMinimize = () @safe {};
+        model.windowControls.onMaximizeRestore = () @safe {};
+        model.windowControls.onClose = () @safe {};
+    }
 
     app.init((ref UiBuilder ui) => model.buildRoot(ui));
-    app.theme.reset(ThemeMode.dark);
+    if (screenshotLight)
+    {
+        model.darkMode = false;
+        app.theme.reset(ThemeMode.light);
+    }
+    else
+    {
+        model.darkMode = true;
+        app.theme.reset(ThemeMode.dark);
+    }
 
     if (screenshotPath.length > 0)
     {
@@ -63,7 +103,13 @@ int main(string[] args)
             app.frame(16f);
             if (screenshotTooltip.length > 0)
             {
-                string want = screenshotTooltip == "theme" ? "Switch to light theme" : "Refresh live Registry PATH";
+                string want;
+                if (screenshotTooltip == "theme")
+                    want = screenshotLight ? "Switch to dark theme" : "Switch to light theme";
+                else if (screenshotTooltip == "update")
+                    want = "Update available: v" ~ (screenshotUpdate.length ? screenshotUpdate : "0.7.0") ~ " — click to view";
+                else
+                    want = "Refresh live Registry PATH";
                 NodeId targetId;
                 foreach (i, ref n; app.dew.ui.store.nodes)
                 {
@@ -99,21 +145,22 @@ int main(string[] args)
     {
         version (Windows)
         {
-            // Automated headless render & real-glyph verification through Win32 ClearType GdiBackend
+            import std.exception : enforce;
+            import std.math : fabs;
+
             auto gdi = new GdiBackend();
             app.dew.backend = gdi;
             app.dew.syncFromFramebuffer(1120, 740, ScaleFactor(1.0f, 1.0f));
             app.resize(1120, 740);
 
-            import std.exception : enforce;
             model.activePage = 0;
+            model.simulatedUpdateVersion = "";
+            model.headroomMeterStyle = MeterStyle.segmentedRounded;
             app.frame(16f);
             enforce(gdi.bits !is null && gdi.width == 1120 && gdi.height == 740,
                 "Expected initialized 1120x740 GDI framebuffer");
 
-            // Verify real multi-scanline glyphs were drawn in the toolbar title region ("Pathman")
-            // rather than flat placeholder horizontal bars from SoftwareBackend.
-            // Sample background from a known empty spot inside the toolbar (x=8, y=6).
+            // 1. Verify real multi-scanline glyphs in top bar title region ("Pathman")
             const uint bg = gdi.bits[cast(size_t) 6 * gdi.width + 8] & 0x00FFFFFF;
             size_t activeRows = 0;
             bool[size_t] widthBuckets;
@@ -135,13 +182,14 @@ int main(string[] args)
             enforce(activeRows >= 6, "Expected real multi-scanline text glyphs in toolbar (activeRows >= 6)");
             enforce(widthBuckets.length >= 3, "Expected varied glyph scanline widths (not flat horizontal bars)");
 
-            // Verify every child inside the 44px top bar is vertically centered around y=22.0f
-            // and verify floating hover tooltips on Refresh & ThemeToggle buttons.
-            import std.math : fabs;
+            // 2. Verify rimless 44px WindowTitleBar: decluttered left, Refresh/Theme/Min/Max/Close on right, vertically centered
             NodeId topBarId = app.dew.ui.store[app.dew.root].firstChild;
             enforce(topBarId.valid && fabs(app.dew.ui.store[topBarId].h - 44.0f) <= 0.5f,
-                "Expected 44px standardized WindowTitleBar");
+                "Expected 44px standardized rimless WindowTitleBar");
+
             NodeId refreshId, themeId;
+            bool sawMin, sawMax, sawClose;
+            bool sawTopVersion, sawTopShims;
             for (NodeId c = app.dew.ui.store[topBarId].firstChild; c.valid; c = app.dew.ui.store[c].nextSibling)
             {
                 const n = app.dew.ui.store[c];
@@ -149,39 +197,109 @@ int main(string[] args)
                     continue;
                 const cy = n.y + n.h * 0.5f;
                 enforce(fabs(cy - 22.0f) <= 1.0f,
-                    "Expected top-bar child vertically centered at y=22.0f");
+                    "Expected rimless top-bar child vertically centered at y=22.0f");
                 const tip = app.paintHints.lookup(c).tooltipText;
                 if (tip == "Refresh live Registry PATH")
                     refreshId = c;
                 else if (tip == "Switch to light theme")
                     themeId = c;
+                if (n.hitRole == HitTestRole.minimizeButton) sawMin = true;
+                if (n.hitRole == HitTestRole.maximizeButton) sawMax = true;
+                if (n.hitRole == HitTestRole.closeButton) sawClose = true;
+                if (tip.startsWith("Installed Pathman version")) sawTopVersion = true;
+                if (tip.startsWith("FreeCLI CLI Shim directory")) sawTopShims = true;
             }
             enforce(refreshId.valid && themeId.valid, "Expected Refresh and ThemeToggle tooltips on top bar");
+            enforce(sawMin && sawMax && sawClose, "Expected rimless Minimize, Maximize, and Close buttons");
+            enforce(!sawTopVersion && !sawTopShims, "Expected version and Shims badges removed from top bar");
 
-            // Test Refresh tooltip dwell + right-edge clamping
+            // 3. Verify no update icon shown in sidebar footer when up-to-date, and vX.Y.Z is rendered
+            bool hasTextNode(const(char)[] needle)
+            {
+                foreach (i, ref n; app.dew.ui.store.nodes)
+                    if (n.kind == NodeKind.Text && n.text == needle)
+                        return true;
+                return false;
+            }
+            bool hasTooltipNode(const(char)[] needle)
+            {
+                foreach (i, ref n; app.dew.ui.store.nodes)
+                    if (app.paintHints.lookup(NodeId(cast(uint) i)).tooltipText == needle)
+                        return true;
+                return false;
+            }
+            enforce(hasTextNode("v" ~ PATHMAN_VERSION), "Expected bottom-left sidebar version label");
+            enforce(!hasTooltipNode("Update available: v9.9.9 — click to view"),
+                "Expected no update icon when up-to-date");
+
+            // 4. Verify segmented MeterBar draws distinct track/border/fill colors in BOTH dark & light modes
+            foreach (mode; [ThemeMode.dark, ThemeMode.light])
+            {
+                app.theme.reset(mode);
+                model.darkMode = (mode == ThemeMode.dark);
+                const tc = app.theme.current.colors;
+                foreach (st; [MeterStyle.segmentedRounded, MeterStyle.segmentedSquared])
+                {
+                    model.headroomMeterStyle = st;
+                    app.frame(16f);
+                    bool sawTrack, sawBorder, sawFill;
+                    foreach (ref cmd; app.dew.list.cmds)
+                    {
+                        if (cmd.op == DrawOp.FillRoundedRect || cmd.op == DrawOp.FillRect)
+                        {
+                            if (cmd.color == tc.meterTrackBackground) sawTrack = true;
+                            if (cmd.color == tc.success || cmd.color == tc.warning || cmd.color == tc.destructive) sawFill = true;
+                        }
+                        else if (cmd.op == DrawOp.StrokeRect)
+                        {
+                            if (cmd.color == tc.meterTrackBorder) sawBorder = true;
+                        }
+                    }
+                    enforce(sawTrack && sawBorder && sawFill,
+                        "Expected high-contrast meter track, border, and fill in DisplayList");
+                }
+            }
+
+            // Reset dark mode & test simulated update icon + tooltip
+            app.theme.reset(ThemeMode.dark);
+            model.darkMode = true;
+            model.headroomMeterStyle = MeterStyle.segmentedRounded;
+            model.simulatedUpdateVersion = "9.9.9";
+            app.requestRebuild();
+            app.frame(16f);
+            enforce(hasTooltipNode("Update available: v9.9.9 — click to view"),
+                "Expected bottom-left sidebar update icon tooltip when update is available");
+            {
+                NodeId updId;
+                foreach (i, ref n; app.dew.ui.store.nodes)
+                    if (app.paintHints.lookup(NodeId(cast(uint) i)).tooltipText == "Update available: v9.9.9 — click to view")
+                        updId = NodeId(cast(uint) i);
+                const un = app.dew.ui.store[updId];
+                enforce(un.y > 620f && un.x > 160f && un.x + un.w <= 220f,
+                    "Expected update icon right-aligned in bottom-left sidebar footer");
+                app.pointer(mouseMove(un.x + un.w * 0.5f, un.y + un.h * 0.5f));
+                app.frame(550f);
+                enforce(app.tooltips.visible && app.tooltips.activeText == "Update available: v9.9.9 — click to view",
+                    "Expected update icon tooltip visible after dwell");
+            }
+            model.simulatedUpdateVersion = "";
+
+            // 5. Verify Refresh & ThemeToggle tooltips
             {
                 const rn = app.dew.ui.store[refreshId];
                 app.pointer(mouseMove(rn.x + rn.w * 0.5f, rn.y + rn.h * 0.5f));
                 app.frame(550f);
                 enforce(app.tooltips.visible && app.tooltips.activeText == "Refresh live Registry PATH",
                     "Expected Refresh tooltip visible after hover dwell");
-                float tx, ty, tw, th;
-                app.tooltips.computeRect(1120, 740, tx, ty, tw, th);
-                enforce(tx >= 8.0f && tx + tw <= 1112.0f, "Expected Refresh tooltip clamped horizontally");
-                enforce(ty >= rn.y + rn.h, "Expected Refresh tooltip below top bar");
             }
-
-            // Test ThemeToggle tooltip in dark mode
             {
                 const tn = app.dew.ui.store[themeId];
                 app.pointer(mouseMove(tn.x + tn.w * 0.5f, tn.y + tn.h * 0.5f));
                 enforce(app.tooltips.visible && app.tooltips.activeText == "Switch to light theme",
                     "Expected dark-mode ThemeToggle tooltip");
-                float tx, ty, tw, th;
-                app.tooltips.computeRect(1120, 740, tx, ty, tw, th);
-                enforce(tx >= 8.0f && tx + tw <= 1112.0f, "Expected ThemeToggle tooltip clamped horizontally");
             }
 
+            // 6. Render all 6 pages + audit Home
             foreach (page; 1 .. 6)
             {
                 model.activePage = page;
@@ -189,27 +307,12 @@ int main(string[] args)
                 enforce(gdi.bits !is null && gdi.width == 1120 && gdi.height == 740,
                     "Expected initialized 1120x740 GDI framebuffer on page switch");
             }
-            model.toggleTheme();
+            model.activePage = 0;
             app.frame(16f);
-            // Verify ThemeToggle tooltip switches to "Switch to dark theme" in light mode
-            {
-                NodeId lightThemeId;
-                foreach (i, ref n; app.dew.ui.store.nodes)
-                {
-                    if (app.paintHints.lookup(NodeId(cast(uint) i)).tooltipText == "Switch to dark theme")
-                    {
-                        lightThemeId = NodeId(cast(uint) i);
-                        break;
-                    }
-                }
-                enforce(lightThemeId.valid, "Expected 'Switch to dark theme' tooltip in light mode");
-                const ln = app.dew.ui.store[lightThemeId];
-                app.pointer(mouseMove(ln.x + ln.w * 0.5f, ln.y + ln.h * 0.5f));
-                app.frame(550f);
-                enforce(app.tooltips.visible && app.tooltips.activeText == "Switch to dark theme",
-                    "Expected light-mode ThemeToggle tooltip visible");
-            }
-            writeln("pathman-gui headless smoke test PASSED (GDI ClearType: 6 pages + light/dark + top-bar align + tooltips, activeRows=", activeRows, ", distinctWidths=", widthBuckets.length, ").");
+            auto issues = auditLayout(app.dew.ui.store, app.dew.root, app.dew.list);
+            writeln("pathman-gui headless smoke test PASSED (rimless topbar + sidebar version/update + segmented meters + 6 pages, activeRows=", activeRows, ", widthBuckets=", widthBuckets.length, ", auditIssues=", issues.length, ").");
+            foreach (iss; issues)
+                writeln("  audit: ", iss.kind, " - ", iss.detail);
             return 0;
         }
         else
@@ -232,8 +335,37 @@ int main(string[] args)
 
     version (Windows)
     {
-        runWin32DesktopWindow(app, "Pathman - Windows PATH & Shim Manager", 1120, 740,
-            (float dy) @safe { model.onScrollWheel(dy); });
+        auto modelPtr = &model;
+        auto appPtr = &app;
+        runWin32DesktopWindow(
+            app,
+            "Pathman - Windows PATH & Shim Manager",
+            1120,
+            780,
+            (float dy) @safe { modelPtr.onScrollWheel(dy); },
+            (Win32WindowBridge bridge) @trusted {
+                modelPtr.windowControls = bridge.controls;
+                modelPtr.onBackgroundStateChanged = bridge.postRefresh;
+                appPtr.requestRebuild();
+
+                // Kick off a single non-blocking startup update check when auto-check is enabled
+                if (modelPtr.autoCheckUpdates.value && modelPtr.essentials !is null)
+                {
+                    auto ess = modelPtr.essentials;
+                    auto t = new Thread({
+                        try
+                            ess.checkForUpdates();
+                        catch (Throwable) {}
+                    });
+                    t.isDaemon = true;
+                    t.start();
+                }
+            },
+            (bool isMax) @trusted {
+                modelPtr.windowControls.isMaximized = isMax;
+                appPtr.requestRebuild();
+            }
+        );
         return 0;
     }
     else

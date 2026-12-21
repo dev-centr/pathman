@@ -6,7 +6,7 @@
 		"bindbc-wgpu": "0.27.0",
 		"dew": {"version":"96c25d557a4a65f1d916b651d8f315aad9d1a51b","repository":"git+https://github.com/dlang-supplemental/dew.git"},
 		"dqt": "6.4.2",
-		"dui": {"version":"8bc6114fab15d40dcf75112fcd2d9c7795359246","repository":"git+https://github.com/dlang-supplemental/dui.git"},
+		"dui": {"version":"a396fbf1eb404f101b53252a4b7a1cd24c778502","repository":"git+https://github.com/dlang-supplemental/dui.git"},
 		"dxml": "0.4.5",
 		"protorpc": "0.1.1",
 		"sdlang-d": "0.10.6",
