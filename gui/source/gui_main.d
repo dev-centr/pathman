@@ -15,10 +15,13 @@ int main(string[] args)
     bool isVersion = args.canFind("--version") || args.canFind("-v");
     bool isHelp = args.canFind("--help") || args.canFind("-h");
     string screenshotPath;
+    string screenshotTooltip;
     foreach (a; args)
     {
         if (a.startsWith("--screenshot="))
             screenshotPath = a["--screenshot=".length .. $];
+        else if (a.startsWith("--screenshot-tooltip="))
+            screenshotTooltip = a["--screenshot-tooltip=".length .. $];
     }
 
     if (isHeadless || isVersion || isHelp || screenshotPath.length > 0)
@@ -33,7 +36,7 @@ int main(string[] args)
     if (isHelp)
     {
         writeln("pathman-gui ", PATHMAN_VERSION, " - Windows PATH & FreeCLI CLI Shim Manager");
-        writeln("Usage: pathman-gui [--headless-test] [--screenshot=<path.bmp>] [--version]");
+        writeln("Usage: pathman-gui [--headless-test] [--screenshot=<path.bmp>] [--screenshot-tooltip=<refresh|theme>] [--version]");
         return 0;
     }
 
@@ -58,6 +61,25 @@ int main(string[] args)
             app.resize(1120, 740);
             model.activePage = 0;
             app.frame(16f);
+            if (screenshotTooltip.length > 0)
+            {
+                string want = screenshotTooltip == "theme" ? "Switch to light theme" : "Refresh live Registry PATH";
+                NodeId targetId;
+                foreach (i, ref n; app.dew.ui.store.nodes)
+                {
+                    if (app.paintHints.lookup(NodeId(cast(uint) i)).tooltipText == want)
+                    {
+                        targetId = NodeId(cast(uint) i);
+                        break;
+                    }
+                }
+                if (targetId.valid)
+                {
+                    const tn = app.dew.ui.store[targetId];
+                    app.pointer(mouseMove(tn.x + tn.w * 0.5f, tn.y + tn.h * 0.5f));
+                    app.frame(550f);
+                }
+            }
             if (!gdi.writeBmp(screenshotPath))
             {
                 stderr.writeln("Failed to write screenshot: ", screenshotPath);
@@ -113,6 +135,53 @@ int main(string[] args)
             enforce(activeRows >= 6, "Expected real multi-scanline text glyphs in toolbar (activeRows >= 6)");
             enforce(widthBuckets.length >= 3, "Expected varied glyph scanline widths (not flat horizontal bars)");
 
+            // Verify every child inside the 44px top bar is vertically centered around y=22.0f
+            // and verify floating hover tooltips on Refresh & ThemeToggle buttons.
+            import std.math : fabs;
+            NodeId topBarId = app.dew.ui.store[app.dew.root].firstChild;
+            enforce(topBarId.valid && fabs(app.dew.ui.store[topBarId].h - 44.0f) <= 0.5f,
+                "Expected 44px standardized WindowTitleBar");
+            NodeId refreshId, themeId;
+            for (NodeId c = app.dew.ui.store[topBarId].firstChild; c.valid; c = app.dew.ui.store[c].nextSibling)
+            {
+                const n = app.dew.ui.store[c];
+                if (n.kind == NodeKind.Spacer)
+                    continue;
+                const cy = n.y + n.h * 0.5f;
+                enforce(fabs(cy - 22.0f) <= 1.0f,
+                    "Expected top-bar child vertically centered at y=22.0f");
+                const tip = app.paintHints.lookup(c).tooltipText;
+                if (tip == "Refresh live Registry PATH")
+                    refreshId = c;
+                else if (tip == "Switch to light theme")
+                    themeId = c;
+            }
+            enforce(refreshId.valid && themeId.valid, "Expected Refresh and ThemeToggle tooltips on top bar");
+
+            // Test Refresh tooltip dwell + right-edge clamping
+            {
+                const rn = app.dew.ui.store[refreshId];
+                app.pointer(mouseMove(rn.x + rn.w * 0.5f, rn.y + rn.h * 0.5f));
+                app.frame(550f);
+                enforce(app.tooltips.visible && app.tooltips.activeText == "Refresh live Registry PATH",
+                    "Expected Refresh tooltip visible after hover dwell");
+                float tx, ty, tw, th;
+                app.tooltips.computeRect(1120, 740, tx, ty, tw, th);
+                enforce(tx >= 8.0f && tx + tw <= 1112.0f, "Expected Refresh tooltip clamped horizontally");
+                enforce(ty >= rn.y + rn.h, "Expected Refresh tooltip below top bar");
+            }
+
+            // Test ThemeToggle tooltip in dark mode
+            {
+                const tn = app.dew.ui.store[themeId];
+                app.pointer(mouseMove(tn.x + tn.w * 0.5f, tn.y + tn.h * 0.5f));
+                enforce(app.tooltips.visible && app.tooltips.activeText == "Switch to light theme",
+                    "Expected dark-mode ThemeToggle tooltip");
+                float tx, ty, tw, th;
+                app.tooltips.computeRect(1120, 740, tx, ty, tw, th);
+                enforce(tx >= 8.0f && tx + tw <= 1112.0f, "Expected ThemeToggle tooltip clamped horizontally");
+            }
+
             foreach (page; 1 .. 6)
             {
                 model.activePage = page;
@@ -122,7 +191,25 @@ int main(string[] args)
             }
             model.toggleTheme();
             app.frame(16f);
-            writeln("pathman-gui headless smoke test PASSED (GDI ClearType: 6 pages + light/dark, activeRows=", activeRows, ", distinctWidths=", widthBuckets.length, ").");
+            // Verify ThemeToggle tooltip switches to "Switch to dark theme" in light mode
+            {
+                NodeId lightThemeId;
+                foreach (i, ref n; app.dew.ui.store.nodes)
+                {
+                    if (app.paintHints.lookup(NodeId(cast(uint) i)).tooltipText == "Switch to dark theme")
+                    {
+                        lightThemeId = NodeId(cast(uint) i);
+                        break;
+                    }
+                }
+                enforce(lightThemeId.valid, "Expected 'Switch to dark theme' tooltip in light mode");
+                const ln = app.dew.ui.store[lightThemeId];
+                app.pointer(mouseMove(ln.x + ln.w * 0.5f, ln.y + ln.h * 0.5f));
+                app.frame(550f);
+                enforce(app.tooltips.visible && app.tooltips.activeText == "Switch to dark theme",
+                    "Expected light-mode ThemeToggle tooltip visible");
+            }
+            writeln("pathman-gui headless smoke test PASSED (GDI ClearType: 6 pages + light/dark + top-bar align + tooltips, activeRows=", activeRows, ", distinctWidths=", widthBuckets.length, ").");
             return 0;
         }
         else

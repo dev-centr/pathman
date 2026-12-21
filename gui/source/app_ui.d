@@ -53,40 +53,6 @@ static immutable IconGlyph iconPathmanMark = IconGlyph("pathman-mark", 24f, [
     ]),
 ]);
 
-/// Crisp refresh icon for the top bar (24x24 viewBox).
-static immutable IconGlyph iconRefresh = IconGlyph("pathman-refresh", 24f, [
-    IconLayer(IconColorSlot.fg, false, 2.0f, true, ColorRgba.init, [
-        IconPrim.moveTo(20.0f, 12.0f),
-        IconPrim.lineTo(19.4f, 15.0f),
-        IconPrim.lineTo(17.6f, 17.6f),
-        IconPrim.lineTo(15.0f, 19.4f),
-        IconPrim.lineTo(12.0f, 20.0f),
-        IconPrim.lineTo(8.5f, 19.2f),
-        IconPrim.lineTo(5.8f, 16.8f),
-        IconPrim.lineTo(4.3f, 13.5f),
-    ]),
-    IconLayer(IconColorSlot.fg, false, 2.0f, true, ColorRgba.init, [
-        IconPrim.moveTo(4.0f, 12.0f),
-        IconPrim.lineTo(4.6f, 9.0f),
-        IconPrim.lineTo(6.4f, 6.4f),
-        IconPrim.lineTo(9.0f, 4.6f),
-        IconPrim.lineTo(12.0f, 4.0f),
-        IconPrim.lineTo(15.5f, 4.8f),
-        IconPrim.lineTo(18.2f, 7.2f),
-        IconPrim.lineTo(19.7f, 10.5f),
-    ]),
-    IconLayer(IconColorSlot.fg, false, 2.0f, true, ColorRgba.init, [
-        IconPrim.moveTo(19.7f, 5.5f),
-        IconPrim.lineTo(19.7f, 10.5f),
-        IconPrim.lineTo(14.7f, 10.5f),
-    ]),
-    IconLayer(IconColorSlot.fg, false, 2.0f, true, ColorRgba.init, [
-        IconPrim.moveTo(4.3f, 18.5f),
-        IconPrim.lineTo(4.3f, 13.5f),
-        IconPrim.lineTo(9.3f, 13.5f),
-    ]),
-]);
-
 /// Complete reactive state model for the Pathman desktop GUI.
 struct PathmanGuiModel
 {
@@ -565,17 +531,21 @@ struct PathmanGuiModel
         auto lenVariant = (combinedLen > 4094) ? BadgeVariant.destructive
             : (combinedLen >= 3500) ? BadgeVariant.accent : BadgeVariant.secondary;
 
+        auto shimBadge = shimTopOk
+            ? Badge("Shims: Top Priority", BadgeVariant.secondary)
+            : Badge("Shims: Unprioritized!", BadgeVariant.destructive);
         Widget[] leftKids = [
             VectorIcon(&iconPathmanMark, 20),
             Label("Pathman", LabelStyle.title3),
-            Badge("v" ~ PATHMAN_VERSION, BadgeVariant.accent),
-            Badge(format("%d / 4094 chars", combinedLen), lenVariant),
-            shimTopOk
-                ? Badge("Shims: Top Priority", BadgeVariant.secondary)
-                : Badge("Shims: Unprioritized!", BadgeVariant.destructive),
+            Tooltip(Badge("v" ~ PATHMAN_VERSION, BadgeVariant.accent), "Installed Pathman version"),
+            Tooltip(Badge(format("%d / 4094 chars", combinedLen), lenVariant),
+                "Combined Machine + User PATH length vs Windows Explorer 4,094-char cliff"),
+            Tooltip(shimBadge, "FreeCLI CLI Shim directory priority (SH-1 / SH-17)"),
         ];
         Widget[] rightKids = [
-            VectorIconButton(&iconRefresh, () { refreshAll(); statusMsg = "Refreshed live Registry PATH."; }),
+            VectorIconButton(lucideRefreshCw(), () { refreshAll(); statusMsg = "Refreshed live Registry PATH."; },
+                ButtonVariant.plain, false, StandardControlHeight, 16f, SurfaceRole.listRow,
+                "Refresh live Registry PATH"),
             ThemeToggleButton(darkMode.value, () { toggleTheme(); }),
         ];
         auto topBar = WindowTitleBar(WindowChromeMode.native_, leftKids, rightKids);

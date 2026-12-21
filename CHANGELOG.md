@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-21
+
+### Fixed
+- Fixed top-bar vertical alignment in `pathman-gui` (via `dew v0.1.23`): all 3 status/version badges now sit dead-center at `y = 22px` alongside the logo, title, and right-side icon buttons instead of riding 5px too high.
+- Replaced the hand-drawn refresh icon with genuine MIT Lucide `lucideRefreshCw()` from `dui v0.1.21` and upgraded `GdiBackend` path rendering to track subpath breaks (`PathMoveTo`) and tessellate `PathQuadTo`/`PathCubicTo` curves smoothly.
+- Added `WM_MOUSELEAVE` hover/tooltip clearing (`TrackMouseEvent`) and `WM_SETCURSOR` cursor feedback (`IDC_HAND` / `IDC_IBEAM`) in `gui/source/win32_host.d`.
+
+### Added
+- Wired floating hover tooltips (via `dui v0.1.21` `TooltipController`) onto the top-bar Refresh button (`"Refresh live Registry PATH"`), ThemeToggleButton (`"Switch to light theme"` / `"Switch to dark theme"`), and top-bar status badges.
+- Added `--screenshot-tooltip=<refresh|theme>` support and top-bar centering + tooltip assertions in `--headless-test`.
+
 ## [0.5.0] - 2026-12-20
 
 ### Added

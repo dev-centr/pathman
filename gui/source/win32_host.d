@@ -16,6 +16,8 @@ version (Windows)
 
     private enum UINT WM_DISPLAYCHANGE_ = 0x007E;
     private enum UINT WM_DPICHANGED_ = 0x02E0;
+    private enum UINT WM_MOUSELEAVE_ = 0x02A3;
+    private enum DWORD TME_LEAVE_ = 0x00000002;
     private enum UINT WM_SETICON_ = 0x0080;
     private enum WPARAM ICON_SMALL_ = 0;
     private enum WPARAM ICON_BIG_ = 1;
@@ -36,6 +38,14 @@ version (Windows)
         DWORD dwFlags;
     }
 
+    private struct TRACKMOUSEEVENT_
+    {
+        DWORD cbSize;
+        DWORD dwFlags;
+        HWND hwndTrack;
+        DWORD dwHoverTime;
+    }
+
     pragma(lib, "user32");
     pragma(lib, "gdi32");
     pragma(lib, "dwmapi");
@@ -50,6 +60,7 @@ version (Windows)
         BOOL GetTextExtentExPointW(HDC, LPCWSTR, int, int, LPINT, LPINT, LPSIZE);
         HMONITOR MonitorFromWindow(HWND, DWORD);
         BOOL GetMonitorInfoW(HMONITOR, MONITORINFO_*);
+        BOOL TrackMouseEvent(TRACKMOUSEEVENT_*);
     }
 
     private struct NamedFontEntry
@@ -286,10 +297,12 @@ version (Windows)
         private int savedDcs;
         private bool gdiPending;
         private float rrX = float.nan, rrY, rrW, rrH, rrR;
-        private POINT[256] pathPts;
-        private float[256] pathFltX;
-        private float[256] pathFltY;
+        private POINT[512] pathPts;
+        private float[512] pathFltX;
+        private float[512] pathFltY;
+        private bool[512] pathIsMove;
         private size_t pathLen;
+        private float pathCurX = 0, pathCurY = 0;
 
         this() @trusted
         {
@@ -410,24 +423,85 @@ version (Windows)
                     break;
                 case DrawOp.PathBegin:
                     pathLen = 0;
+                    pathCurX = 0;
+                    pathCurY = 0;
                     break;
                 case DrawOp.PathMoveTo:
-                case DrawOp.PathLineTo:
-                case DrawOp.PathQuadTo:
-                case DrawOp.PathCubicTo:
                     if (pathLen < pathPts.length)
                     {
                         pathFltX[pathLen] = cmd.x;
                         pathFltY[pathLen] = cmd.y;
+                        pathIsMove[pathLen] = true;
                         pathPts[pathLen++] = POINT(cast(int)(cmd.x + 0.5f), cast(int)(cmd.y + 0.5f));
+                    }
+                    pathCurX = cmd.x;
+                    pathCurY = cmd.y;
+                    break;
+                case DrawOp.PathLineTo:
+                    if (pathLen < pathPts.length)
+                    {
+                        pathFltX[pathLen] = cmd.x;
+                        pathFltY[pathLen] = cmd.y;
+                        pathIsMove[pathLen] = false;
+                        pathPts[pathLen++] = POINT(cast(int)(cmd.x + 0.5f), cast(int)(cmd.y + 0.5f));
+                    }
+                    pathCurX = cmd.x;
+                    pathCurY = cmd.y;
+                    break;
+                case DrawOp.PathQuadTo:
+                    {
+                        const x0 = pathCurX, y0 = pathCurY;
+                        enum segs = 24;
+                        foreach (s; 1 .. segs + 1)
+                        {
+                            const t = cast(float) s / segs;
+                            const it = 1.0f - t;
+                            const px = it * it * x0 + 2 * it * t * cmd.c1x + t * t * cmd.x;
+                            const py = it * it * y0 + 2 * it * t * cmd.c1y + t * t * cmd.y;
+                            if (pathLen < pathPts.length)
+                            {
+                                pathFltX[pathLen] = px;
+                                pathFltY[pathLen] = py;
+                                pathIsMove[pathLen] = false;
+                                pathPts[pathLen++] = POINT(cast(int)(px + 0.5f), cast(int)(py + 0.5f));
+                            }
+                        }
+                        pathCurX = cmd.x;
+                        pathCurY = cmd.y;
+                    }
+                    break;
+                case DrawOp.PathCubicTo:
+                    {
+                        const x0 = pathCurX, y0 = pathCurY;
+                        enum segs = 28;
+                        foreach (s; 1 .. segs + 1)
+                        {
+                            const t = cast(float) s / segs;
+                            const it = 1.0f - t;
+                            const px = it * it * it * x0 + 3 * it * it * t * cmd.c1x + 3 * it * t * t * cmd.c2x + t * t * t * cmd.x;
+                            const py = it * it * it * y0 + 3 * it * it * t * cmd.c1y + 3 * it * t * t * cmd.c2y + t * t * t * cmd.y;
+                            if (pathLen < pathPts.length)
+                            {
+                                pathFltX[pathLen] = px;
+                                pathFltY[pathLen] = py;
+                                pathIsMove[pathLen] = false;
+                                pathPts[pathLen++] = POINT(cast(int)(px + 0.5f), cast(int)(py + 0.5f));
+                            }
+                        }
+                        pathCurX = cmd.x;
+                        pathCurY = cmd.y;
                     }
                     break;
                 case DrawOp.PathClose:
                     if (pathLen > 1 && pathLen < pathPts.length)
                     {
-                        pathFltX[pathLen] = pathFltX[0];
-                        pathFltY[pathLen] = pathFltY[0];
-                        pathPts[pathLen++] = pathPts[0];
+                        size_t startIdx = pathLen - 1;
+                        while (startIdx > 0 && !pathIsMove[startIdx])
+                            startIdx--;
+                        pathFltX[pathLen] = pathFltX[startIdx];
+                        pathFltY[pathLen] = pathFltY[startIdx];
+                        pathIsMove[pathLen] = false;
+                        pathPts[pathLen++] = pathPts[startIdx];
                     }
                     break;
                 case DrawOp.PathFill:
@@ -641,7 +715,11 @@ version (Windows)
             if (pathLen < 2)
                 return;
             foreach (i; 1 .. pathLen)
+            {
+                if (pathIsMove[i])
+                    continue;
                 drawLineAA(pathFltX[i - 1], pathFltY[i - 1], pathFltX[i], pathFltY[i], strokeW, c);
+            }
         }
 
         private static float clamp01(float v) @safe @nogc pure nothrow
@@ -718,6 +796,7 @@ version (Windows)
         HWND hwnd;
         void delegate(float deltaY) @safe onWheel;
         bool lastDarkTitlebar;
+        bool trackingMouseLeave;
         float scale = 1.0f;
         bool buttonHeld;
         wchar pendingHigh;
@@ -957,9 +1036,47 @@ version (Windows)
                 }
 
                 case WM_MOUSEMOVE:
+                    if (!ctx.trackingMouseLeave)
+                    {
+                        TRACKMOUSEEVENT_ tme;
+                        tme.cbSize = TRACKMOUSEEVENT_.sizeof;
+                        tme.dwFlags = TME_LEAVE_;
+                        tme.hwndTrack = hwnd;
+                        if (TrackMouseEvent(&tme))
+                            ctx.trackingMouseLeave = true;
+                    }
                     ctx.app.pointer(makePointerEvent(ctx, lp, PointerPhase.Move, ctx.buttonHeld));
                     invalidateHost(ctx);
                     return 0;
+
+                case WM_MOUSELEAVE_:
+                    ctx.trackingMouseLeave = false;
+                    {
+                        PointerEvent ev;
+                        ev.phase = PointerPhase.Cancel;
+                        ev.kind = PointerKind.Mouse;
+                        ev.x = -1;
+                        ev.y = -1;
+                        ctx.app.pointer(ev);
+                    }
+                    invalidateHost(ctx);
+                    return 0;
+
+                case WM_SETCURSOR:
+                    if (LOWORD(lp) == 1)
+                    {
+                        const shape = ctx.app.hoveredCursor(ctx.app.lastPointerX, ctx.app.lastPointerY);
+                        LPCWSTR cur = IDC_ARROW;
+                        switch (shape)
+                        {
+                            case CursorShape.Pointer: cur = IDC_HAND; break;
+                            case CursorShape.IBeam:   cur = IDC_IBEAM; break;
+                            default:                  cur = IDC_ARROW; break;
+                        }
+                        SetCursor(LoadCursorW(null, cur));
+                        return 1;
+                    }
+                    break;
 
                 case WM_LBUTTONDOWN:
                 case WM_LBUTTONDBLCLK:
