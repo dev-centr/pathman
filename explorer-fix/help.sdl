@@ -82,6 +82,31 @@ command "explorer-path-fix" {
             content "explorer-path-fix uninstall"
         }
 
+        section "shells" {
+            summary "Read-only report of running rustyfiles and Arke processes: PATH fix loaded, PATH length vs Registry PATH"
+            content "explorer-path-fix shells [--target rustyfiles|arke] [--json]"
+        }
+
+        section "apply-shell" {
+            summary "Load the PATH fix into running rustyfiles or Arke processes so programs they start inherit the full Registry PATH"
+            content "explorer-path-fix apply-shell [--target rustyfiles|arke] [--pid <pid>] [--dll <path>]"
+        }
+
+        section "refresh-shell" {
+            summary "Ask the PATH fix loaded in rustyfiles or Arke to rebuild PATH from the Registry again"
+            content "explorer-path-fix refresh-shell [--target rustyfiles|arke] [--pid <pid>]"
+        }
+
+        section "remove-shell" {
+            summary "Unload the PATH fix from rustyfiles or Arke processes"
+            content "explorer-path-fix remove-shell [--target rustyfiles|arke] [--pid <pid>]"
+        }
+
+        section "watch-shells" {
+            summary "Keep the PATH fix loaded in rustyfiles/Arke and refresh it when the Registry PATH changes (runs until stopped)"
+            content "explorer-path-fix watch-shells [--target rustyfiles|arke] [--dll <path>]"
+        }
+
         section "remove-hook" {
             summary "Signal the hook inside running explorer.exe to restore IAT and detach without rebooting"
             content "explorer-path-fix remove-hook"

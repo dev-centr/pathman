@@ -10,3 +10,5 @@ targetPath "bin"
 sourcePaths "source"
 
 dependency "prohelp" version="~>0.5.0"
+
+libs "ntdll" platform="windows"

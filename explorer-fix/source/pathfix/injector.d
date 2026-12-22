@@ -31,19 +31,110 @@ string findHookDll(string explicitOverride = "")
 version (Windows)
 {
     import core.sys.windows.windows;
+    private enum DWORD PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    private extern (Windows) BOOL QueryFullProcessImageNameW(HANDLE, DWORD, LPWSTR, PDWORD) nothrow @nogc;
     import core.thread : Thread;
     import core.time : msecs;
     import std.utf : toUTF16z;
 
-    /// Find the PID of the desktop Shell_TrayWnd (explorer.exe).
+    /// One top-level Shell_TrayWnd window and the process that owns it.
+    struct TrayWindow
+    {
+        HWND hwnd;
+        DWORD tid;
+        uint pid;
+        string processName; /// lower-case executable file name, e.g. "explorer.exe"
+    }
+
+    /// Lower-case executable file name of pid, or "" when it cannot be read.
+    string processImageName(uint pid)
+    {
+        import std.path : baseName;
+        import std.string : toLower;
+        import std.conv : to;
+        HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if (h is null)
+            return "";
+        scope (exit) CloseHandle(h);
+        wchar[1024] buf;
+        DWORD len = cast(DWORD) buf.length;
+        if (!QueryFullProcessImageNameW(h, 0, buf.ptr, &len) || len == 0)
+            return "";
+        return baseName(buf[0 .. len].to!string).toLower();
+    }
+
+    /// Every top-level window of class Shell_TrayWnd, in Z-order.
+    /// An alternative shell can create its own Shell_TrayWnd: rustyfiles runs its dock
+    /// "beside" Explorer, hides Explorer's taskbar, and owns a Shell_TrayWnd of its own,
+    /// which FindWindowW returns first.
+    TrayWindow[] listTrayWindows()
+    {
+        TrayWindow[] result;
+        HWND after = null;
+        foreach (_; 0 .. 64)
+        {
+            HWND h = FindWindowExW(null, after, toUTF16z("Shell_TrayWnd"), null);
+            if (h is null)
+                break;
+            TrayWindow tw;
+            tw.hwnd = h;
+            DWORD pid = 0;
+            tw.tid = GetWindowThreadProcessId(h, &pid);
+            tw.pid = cast(uint) pid;
+            tw.processName = processImageName(tw.pid);
+            result ~= tw;
+            after = h;
+        }
+        return result;
+    }
+
+    /// Index of the tray window owned by explorer.exe, or -1 when there is none.
+    ptrdiff_t indexOfExplorerTray(const TrayWindow[] trays) pure nothrow @safe
+    {
+        foreach (i, ref t; trays)
+            if (t.processName == "explorer.exe")
+                return cast(ptrdiff_t) i;
+        return -1;
+    }
+
+    /// The tray window FindWindowW("Shell_TrayWnd") would return (first in Z-order).
+    TrayWindow firstTrayWindow()
+    {
+        auto trays = listTrayWindows();
+        return trays.length ? trays[0] : TrayWindow.init;
+    }
+
+    /// Find the PID of the desktop taskbar (Shell_TrayWnd) owned by explorer.exe.
+    /// Unlike FindWindowW, this skips a Shell_TrayWnd created by an alternative shell.
     uint findExplorerTrayPid()
     {
-        HWND hwnd = FindWindowW(toUTF16z("Shell_TrayWnd"), null);
-        if (hwnd is null)
-            return 0;
-        DWORD pid = 0;
-        GetWindowThreadProcessId(hwnd, &pid);
-        return cast(uint) pid;
+        auto trays = listTrayWindows();
+        auto i = indexOfExplorerTray(trays);
+        return i < 0 ? 0 : trays[i].pid;
+    }
+
+    private HWND findExplorerTrayHwnd(out DWORD tid, out DWORD pid)
+    {
+        auto trays = listTrayWindows();
+        auto i = indexOfExplorerTray(trays);
+        if (i < 0)
+            return null;
+        tid = trays[i].tid;
+        pid = trays[i].pid;
+        return trays[i].hwnd;
+    }
+
+    unittest
+    {
+        TrayWindow[] trays = [
+            TrayWindow(null, 1, 1900400, "rustyfiles.exe"),
+            TrayWindow(null, 2, 13772, "explorer.exe"),
+        ];
+        assert(indexOfExplorerTray(trays) == 1);
+        TrayWindow[] onlyAlt = [TrayWindow(null, 1, 42, "rustyfiles.exe")];
+        assert(indexOfExplorerTray(onlyAlt) == -1);
+        TrayWindow[] none;
+        assert(indexOfExplorerTray(none) == -1);
     }
 
     /// Check if `Local\ExplorerPathFix_Active_<pid>` event is currently signaled.
@@ -66,11 +157,10 @@ version (Windows)
         enforce(dllPath.length > 0,
             "explorer-path-fix-hook.dll not found next to explorer-path-fix.exe. Run `native\\build.ps1` or pass --dll <path>.");
 
-        HWND hwnd = FindWindowW(toUTF16z("Shell_TrayWnd"), null);
-        enforce(hwnd !is null, "Windows Explorer taskbar window (Shell_TrayWnd) not found.");
-
         DWORD pid = 0;
-        DWORD tid = GetWindowThreadProcessId(hwnd, &pid);
+        DWORD tid = 0;
+        HWND hwnd = findExplorerTrayHwnd(tid, pid);
+        enforce(hwnd !is null, "Windows Explorer taskbar window (Shell_TrayWnd owned by explorer.exe) not found.");
         enforce(tid != 0 && pid != 0, "Could not resolve explorer.exe thread/process ID.");
 
         if (isHookActiveForPid(cast(uint) pid))

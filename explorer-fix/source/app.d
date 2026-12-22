@@ -12,6 +12,7 @@ import pathfix;
 import pathfix.compat : compatToJson = toJson;
 import pathfix.health : statusToJson = toJson;
 import pathfix.verify : verifyToJson = toJson;
+import std.conv : to;
 
 private immutable string embeddedHelpSdl = import("help.sdl");
 
@@ -51,6 +52,16 @@ int main(string[] args)
         case "uninstall":
             writeln(uninstallLogonTask());
             return 0;
+        case "shells":
+            return cmdShells(rest);
+        case "apply-shell":
+            return cmdShellOp("apply", rest);
+        case "refresh-shell":
+            return cmdShellOp("refresh", rest);
+        case "remove-shell":
+            return cmdShellOp("remove", rest);
+        case "watch-shells":
+            return cmdShellOp("watch", rest);
         case "remove-hook":
             writeln(removeHookFromRunningExplorer());
             return 0;
@@ -226,4 +237,59 @@ private int cmdInstall(string[] args)
     }
     writeln(installLogonTask(machine, applyNow, dllPath));
     return 0;
+}
+
+private void parseShellArgs(string[] args, out string target, out uint pid, out string dll, out bool asJson)
+{
+    for (size_t i = 0; i < args.length; i++)
+    {
+        if ((args[i] == "--target" || args[i] == "-target") && i + 1 < args.length) target = args[++i].strip().toLower();
+        else if (args[i] == "--pid" && i + 1 < args.length) pid = args[++i].to!uint;
+        else if (args[i] == "--dll" && i + 1 < args.length) dll = args[++i];
+        else if (args[i] == "--json" || args[i] == "-json") asJson = true;
+    }
+    if (target.length && target != "rustyfiles" && target != "arke")
+        throw new Exception("Unknown --target '" ~ target ~ "'. Use rustyfiles or arke.");
+}
+
+/// Read-only report of running rustyfiles / Arke processes: hook loaded, PATH length vs Registry.
+private int cmdShells(string[] args)
+{
+    string target, dll; uint pid; bool asJson;
+    parseShellArgs(args, target, pid, dll, asJson);
+    auto list = collectShellStatuses(target);
+    if (asJson)
+    {
+        writeln(shellStatusesToJson(list).toPrettyString());
+        return 0;
+    }
+    if (list.length == 0)
+    {
+        writeln("No rustyfiles or Arke process is running.");
+        return 0;
+    }
+    writeln("Alternative shell processes (PATH fix integration):");
+    foreach (s; list)
+    {
+        writefln("  %-10s PID %-8u parent %-8u hook loaded: %-3s PATH %s chars (Registry %s) matches Registry: %s",
+            s.target, s.pid, s.parentPid, s.hookLoaded ? "yes" : "no",
+            s.pathLength < 0 ? "?" : s.pathLength.to!string,
+            s.registryPathLength.to!string, s.pathMatchesRegistry ? "yes" : "no");
+        if (s.commandLine.length)
+            writefln("             %s", s.commandLine);
+    }
+    return 0;
+}
+
+private int cmdShellOp(string op, string[] args)
+{
+    string target, dll; uint pid; bool asJson;
+    parseShellArgs(args, target, pid, dll, asJson);
+    final switch (op)
+    {
+    case "apply": writeln(applyToShells(target, pid, dll)); return 0;
+    case "refresh": writeln(refreshShells(target, pid)); return 0;
+    case "remove": writeln(removeFromShells(target, pid)); return 0;
+    case "watch": return watchShells(target, dll);
+    }
 }

@@ -36,6 +36,7 @@ static int g_patchedCount = 0;
 static PFN_RegenerateUserEnvironment g_origRegen = NULL;
 static HANDLE g_hActiveEvent = NULL;
 static HANDLE g_hUnloadEvent = NULL;
+static HANDLE g_hRefreshEvent = NULL;
 
 static wchar_t* ReadRegistryPath(HKEY root, const wchar_t* subKey) {
     HKEY hKey = NULL;
@@ -247,8 +248,31 @@ static DWORD WINAPI ResidentThread(LPVOID param) {
     g_hActiveEvent = CreateEventW(NULL, TRUE, TRUE, activeName);
     g_hUnloadEvent = CreateEventW(NULL, TRUE, FALSE, unloadName);
 
-    if (g_hUnloadEvent) {
+    /* Refresh: re-run the Registry PATH repair on request. Shells that do not call
+     * RegenerateUserEnvironment (alternative shells such as rustyfiles) never trigger the
+     * IAT hook, so an outside watcher asks for a repair through this event instead. */
+    wchar_t refreshName[128];
+    wsprintfW(refreshName, L"Local\\ExplorerPathFix_Refresh_%lu", pid);
+    g_hRefreshEvent = CreateEventW(NULL, TRUE, FALSE, refreshName);
+
+    if (g_hUnloadEvent && g_hRefreshEvent) {
+        HANDLE waits[2] = { g_hUnloadEvent, g_hRefreshEvent };
+        for (;;) {
+            DWORD w = WaitForMultipleObjects(2, waits, FALSE, INFINITE);
+            if (w == WAIT_OBJECT_0 + 1) {
+                ExplorerPathFix_RepairNow();
+                ResetEvent(g_hRefreshEvent);
+                continue;
+            }
+            break;
+        }
+    } else if (g_hUnloadEvent) {
         WaitForSingleObject(g_hUnloadEvent, INFINITE);
+    }
+
+    if (g_hRefreshEvent) {
+        CloseHandle(g_hRefreshEvent);
+        g_hRefreshEvent = NULL;
     }
 
     RemoveIatHooks();

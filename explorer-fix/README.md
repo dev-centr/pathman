@@ -32,6 +32,37 @@ dub build --compiler=ldc2 --build=release
 .\bin\explorer-path-fix.exe status
 ```
 
+## Alternative Shells: rustyfiles and Arke
+
+`status`, `apply` and `remove-hook` look for the `Shell_TrayWnd` owned by
+`explorer.exe`. An alternative shell can own a `Shell_TrayWnd` of its own: rustyfiles runs its
+dock "beside" Explorer, hides Explorer's taskbar, and creates a `Shell_TrayWnd` that
+`FindWindowW` returns first. Earlier versions used `FindWindowW`, so with such a shell running they
+reported the rustyfiles dock PID, found no hook there, and `apply` would have targeted rustyfiles
+instead of Explorer. `status --json` now also reports `firstTrayPid`, `firstTrayProcess` and
+`alternativeShellTray`.
+
+Explorer keeps running under the rustyfiles shell, so the Explorer hook still matters for
+programs Explorer starts. Programs started from the rustyfiles dock or from Arke inherit the
+environment of the rustyfiles or Arke process instead. Neither program supports in-process
+plugins (Arke documents that it will not run them; rustyfiles has no plugin API), so the
+equivalent integration loads the same hook DLL into those processes from outside:
+
+- `explorer-path-fix shells [--json]` lists running rustyfiles and Arke processes, whether the
+  PATH fix is loaded in each, and whether the process PATH matches the Registry PATH (read-only).
+- `explorer-path-fix apply-shell [--target rustyfiles|arke] [--pid <pid>]` loads the hook DLL into
+  those processes through a thread hook on one of their windows and rebuilds their PATH from the
+  Registry. It refuses PIDs that are not rustyfiles or Arke.
+- `explorer-path-fix refresh-shell` asks a loaded PATH fix to rebuild PATH again. These shells never
+  call `RegenerateUserEnvironment`, so the DLL's IAT hook never fires in them; the DLL now also waits
+  on `Local\ExplorerPathFix_Refresh_<pid>`.
+- `explorer-path-fix watch-shells` keeps the PATH fix loaded as shell processes start and refreshes
+  it when the Registry PATH changes.
+- `explorer-path-fix remove-shell` unloads it again.
+
+Caveat for Arke: when Windows broadcasts an environment change, Arke rebuilds its own environment
+from `CreateEnvironmentBlock`, which can overwrite a repair until the next refresh.
+
 ## Distribution & DevCentr Integration
 
 - **WinGet manifests:** `packaging/winget/` (`Desktop-Tooling.ExplorerPathFix`, ready to publish once v0.1.0 GitHub Release is tagged).

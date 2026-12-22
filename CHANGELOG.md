@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- `explorer-path-fix` `status`, `apply` and `remove-hook` now target the `Shell_TrayWnd` owned by `explorer.exe` instead of the first `Shell_TrayWnd`. With the rustyfiles shell running, the first one belongs to the rustyfiles dock, so status checked the wrong process and apply would have hooked rustyfiles instead of Explorer. `status --json` adds `firstTrayPid`, `firstTrayProcess` and `alternativeShellTray`.
+
+### Added
+- PATH-fix integration for the rustyfiles shell and Arke: `shells` (read-only report), `apply-shell`, `refresh-shell`, `remove-shell` and `watch-shells`. The hook DLL now also listens on `Local\ExplorerPathFix_Refresh_<pid>` so a loaded PATH fix can rebuild PATH on request in shells that never call `RegenerateUserEnvironment`.
+
+
 ## [0.6.0] - 2026-12-21
 
 ### Added
