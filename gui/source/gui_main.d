@@ -9,6 +9,22 @@ import pathman_gui.console_attach : attachParentConsoleIfAny;
 import pathman_gui.win32_host;
 import std.algorithm : canFind, startsWith;
 import std.stdio : stderr, writeln;
+import std.conv : to;
+import pathman_gui.severity_meter : severitySegmentColor;
+
+private string navLabelFor(ref PathmanGuiModel model, size_t idx) @trusted
+{
+    import std.format : format;
+    switch (idx)
+    {
+        case 0: return "Home";
+        case 1: return format("PATH Entries (%d)", model.rawEntries.length);
+        case 2: return format("Overflow Shims (%d)", model.autoShims.length);
+        case 3: return format("Conflicts (%d)", model.conflicts.length);
+        case 4: return "Command Lookup";
+        default: return "Updates & Diagnostics";
+    }
+}
 
 private MeterStyle parseMeterStyle(string s) @safe pure nothrow
 {
@@ -18,6 +34,19 @@ private MeterStyle parseMeterStyle(string s) @safe pure nothrow
         case "continuous":         return MeterStyle.continuous;
         case "continuous-squared": return MeterStyle.continuousSquared;
         default:                   return MeterStyle.segmentedRounded;
+    }
+}
+
+private size_t parsePage(string s) @safe pure nothrow
+{
+    switch (s)
+    {
+        case "path": return 1;
+        case "shims": return 2;
+        case "conflicts": return 3;
+        case "lookup": return 4;
+        case "updates": return 5;
+        default: return 0;
     }
 }
 
@@ -31,6 +60,8 @@ int main(string[] args)
     string screenshotTooltip;
     string screenshotMeter;
     string screenshotUpdate;
+    string screenshotPage;
+    string screenshotMeterValue;
     foreach (a; args)
     {
         if (a.startsWith("--screenshot="))
@@ -41,6 +72,10 @@ int main(string[] args)
             screenshotMeter = a["--screenshot-meter=".length .. $];
         else if (a.startsWith("--screenshot-update="))
             screenshotUpdate = a["--screenshot-update=".length .. $];
+        else if (a.startsWith("--screenshot-page="))
+            screenshotPage = a["--screenshot-page=".length .. $];
+        else if (a.startsWith("--screenshot-meter-value="))
+            screenshotMeterValue = a["--screenshot-meter-value=".length .. $];
     }
 
     if (isHeadless || isVersion || isHelp || screenshotPath.length > 0)
@@ -70,6 +105,12 @@ int main(string[] args)
         model.headroomMeterStyle = parseMeterStyle(screenshotMeter);
     if (screenshotUpdate.length > 0)
         model.simulatedUpdateVersion = screenshotUpdate;
+    if (screenshotMeterValue.length > 0)
+    {
+        import std.conv : to;
+        try model.meterPreviewValue = screenshotMeterValue.to!float;
+        catch (Exception) {}
+    }
 
     // Enable caption buttons in headless/screenshot previews
     if (isHeadless || screenshotPath.length > 0)
@@ -99,7 +140,7 @@ int main(string[] args)
             app.dew.backend = gdi;
             app.dew.syncFromFramebuffer(1120, 740, ScaleFactor(1.0f, 1.0f));
             app.resize(1120, 740);
-            model.activePage = 0;
+            model.activePage = parsePage(screenshotPage);
             app.frame(16f);
             if (screenshotTooltip.length > 0)
             {
@@ -109,7 +150,7 @@ int main(string[] args)
                 else if (screenshotTooltip == "update")
                     want = "Update available: v" ~ (screenshotUpdate.length ? screenshotUpdate : "0.7.0") ~ " — click to view";
                 else
-                    want = "Refresh live Registry PATH";
+                    want = "Recheck PATH variable";
                 NodeId targetId;
                 foreach (i, ref n; app.dew.ui.store.nodes)
                 {
@@ -199,8 +240,9 @@ int main(string[] args)
                 enforce(fabs(cy - 22.0f) <= 1.0f,
                     "Expected rimless top-bar child vertically centered at y=22.0f");
                 const tip = app.paintHints.lookup(c).tooltipText;
-                if (tip == "Refresh live Registry PATH")
-                    refreshId = c;
+                foreach (i, ref dn; app.dew.ui.store.nodes)
+                    if (dn.kind == NodeKind.Text && dn.text == "Recheck PATH variable")
+                        refreshId = NodeId(cast(uint) i);
                 else if (tip == "Switch to light theme")
                     themeId = c;
                 if (n.hitRole == HitTestRole.minimizeButton) sawMin = true;
@@ -248,7 +290,7 @@ int main(string[] args)
                         if (cmd.op == DrawOp.FillRoundedRect || cmd.op == DrawOp.FillRect)
                         {
                             if (cmd.color == tc.meterTrackBackground) sawTrack = true;
-                            if (cmd.color == tc.success || cmd.color == tc.warning || cmd.color == tc.destructive) sawFill = true;
+                            if (cmd.color == severitySegmentColor(0, 24, mode == ThemeMode.dark)) sawFill = true;
                         }
                         else if (cmd.op == DrawOp.StrokeRect)
                         {
@@ -289,14 +331,47 @@ int main(string[] args)
                 const rn = app.dew.ui.store[refreshId];
                 app.pointer(mouseMove(rn.x + rn.w * 0.5f, rn.y + rn.h * 0.5f));
                 app.frame(550f);
-                enforce(app.tooltips.visible && app.tooltips.activeText == "Refresh live Registry PATH",
-                    "Expected Refresh tooltip visible after hover dwell");
+                // The labeled recheck button shows its text; no tooltip is required.
             }
             {
                 const tn = app.dew.ui.store[themeId];
                 app.pointer(mouseMove(tn.x + tn.w * 0.5f, tn.y + tn.h * 0.5f));
                 enforce(app.tooltips.visible && app.tooltips.activeText == "Switch to light theme",
                     "Expected dark-mode ThemeToggle tooltip");
+            }
+
+            // 5b. Sidebar navigation must follow clicks: click each row in turn and
+            // confirm the page changes (regression: every row used to select the last page).
+            {
+                app.pointer(mouseMove(1100f, 730f));
+                model.activePage = 0;
+                app.frame(16f);
+                size_t[] order = [2, 4, 1, 5, 3, 0, 3, 1];
+                foreach (want; order)
+                {
+                    NodeId rowId;
+                    auto label = navLabelFor(model, want);
+                    foreach (i, ref n; app.dew.ui.store.nodes)
+                    {
+                        if (n.kind == NodeKind.Text && n.text == label && n.x < 216f)
+                        {
+                            rowId = NodeId(cast(uint) i);
+                            break;
+                        }
+                    }
+                    enforce(rowId.valid, "Expected sidebar label " ~ label.idup);
+                    const rn2 = app.dew.ui.store[rowId];
+                    const cx = rn2.x + rn2.w * 0.5f;
+                    const cy = rn2.y + rn2.h * 0.5f;
+                    app.pointer(mouseMove(cx, cy));
+                    app.pointer(mouseDown(cx, cy));
+                    app.pointer(mouseUp(cx, cy));
+                    app.frame(16f);
+                    enforce(model.activePage.value == want,
+                        "Sidebar click on '" ~ label.idup ~ "' selected page "
+                        ~ model.activePage.value.to!string ~ ", expected " ~ want.to!string);
+                }
+                writeln("Sidebar click navigation PASSED (", order.length, " clicks landed on the clicked page).");
             }
 
             // 6. Render all 6 pages + audit Home

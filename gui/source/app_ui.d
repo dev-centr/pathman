@@ -4,9 +4,12 @@ module pathman_gui.app_ui;
 import app_essentials;
 import app_essentials.versioning : isNewerVersion;
 import dui;
-import dui.meter : SegmentedMeterBar = MeterBar;
+import dui.meter : MeterBar;
 import dui.updates_diagnostics;
 import pathman.registry;
+import pathman_gui.icons;
+import pathman_gui.severity_meter;
+import pathman_gui.helper_bridge;
 import pathman.shims;
 import pathman.utils;
 import pathman.where_patch;
@@ -67,6 +70,8 @@ struct PathmanGuiModel
     // Rimless chrome & meter presentation
     WindowControlActions windowControls;
     MeterStyle headroomMeterStyle = MeterStyle.segmentedRounded;
+    /// Headless/screenshot override of the meter fill (0..1); < 0 uses the live PATH length.
+    float meterPreviewValue = -1f;
     string simulatedUpdateVersion;
     void delegate() @trusted nothrow onBackgroundStateChanged;
 
@@ -99,6 +104,9 @@ struct PathmanGuiModel
     State!string diagFeedback = State!string("");
     State!float diagScrollY = State!float(0);
     AppEssentials essentials;
+
+    // Explorer PATH Fix helper (standalone install on behalf of DevCentr)
+    ExplorerFixStatus helperStatus;
 
     // Cached snapshots (reloaded via refreshAll)
     PathEntry[] rawEntries;
@@ -322,10 +330,67 @@ struct PathmanGuiModel
         auto dryRep = syncAutoShimsWithInputs(rawEntries, pRaw, extendedDirs, opts, false);
         conflicts = dryRep.duplicates;
 
+        helperStatus = probeExplorerPathFix();
+
         refreshTick = refreshTick.value + 1;
     }
 
     // ---- Actions ----
+
+    void actionInstallHelper() @trusted
+    {
+        statusMsg = installExplorerPathFixHelper();
+        refreshAll();
+    }
+
+    void actionManageInDevCentr() @trusted
+    {
+        statusMsg = openDevCentrHelperDeepLink();
+        refreshTick = refreshTick.value + 1;
+    }
+
+    /// Sidebar click handler factory. Each call gets its own idx parameter, so the
+    /// returned delegate captures that copy. Capturing the foreach variable directly
+    /// aliases one shared loop variable in D, which left every row selecting the last
+    /// page. Same fix DevCentr uses (makeSidebarClickHandler).
+    private ClickHandler makeNavClickHandler(size_t idx) @trusted
+    {
+        return () @trusted {
+            activePage = idx;
+        };
+    }
+
+    private const(IconGlyph)* navIcon(size_t idx) @trusted
+    {
+        switch (idx)
+        {
+            case 0: return iconNavHome();
+            case 1: return iconNavPathEntries();
+            case 2: return iconNavOverflowShims();
+            case 3: return iconNavConflicts();
+            case 4: return iconNavLookup();
+            default: return iconNavUpdates();
+        }
+    }
+
+    private Widget navRow(size_t idx, const(char)[] label) @trusted
+    {
+        const isSelected = activePage.value == idx;
+        Widget[] kids = [
+            VectorIcon(navIcon(idx), 16),
+            Label(label, isSelected ? LabelStyle.headline : LabelStyle.secondary).flexGrow(1),
+        ];
+        auto row = HStack(kids)
+            .spacing(8)
+            .paddingXY(10, 6)
+            .height(30)
+            .width(Length.percent(100))
+            .alignItems(AlignItems.Center)
+            .focusable(true)
+            .touchFriendly(true)
+            .onClick(makeNavClickHandler(idx));
+        return hintSurface(row, isSelected ? SurfaceRole.listRowSelected : SurfaceRole.listRow, false, 6);
+    }
 
     void actionFixShimPriority() @trusted
     {
@@ -566,14 +631,8 @@ struct PathmanGuiModel
     {
         Widget[] navRows;
         navRows.reserve(items.length);
-        auto ptr = &activePage;
         foreach (idx, item; items)
-        {
-            const isSelected = activePage.value == idx;
-            navRows ~= StyledButton(item, ButtonVariant.plain, () @trusted {
-                *ptr = idx;
-            }, false, isSelected).width(Length.percent(100));
-        }
+            navRows ~= navRow(idx, item);
 
         string latestVer;
         const bool updateAvail = hasUpdateAvailable(latestVer);
@@ -629,9 +688,9 @@ struct PathmanGuiModel
             Label("Pathman", LabelStyle.title3),
         ];
         Widget[] rightKids = [
-            VectorIconButton(lucideRefreshCw(), () { refreshAll(); statusMsg = "Refreshed live Registry PATH."; },
-                ButtonVariant.plain, false, StandardControlHeight, 16f, SurfaceRole.listRow,
-                "Refresh live Registry PATH"),
+            IconLabelButton(iconRecheckPath(), "Recheck PATH variable",
+                () { refreshAll(); statusMsg = "Rechecked live Registry PATH."; },
+                ButtonVariant.plain, false, 16f),
             ThemeToggleButton(darkMode.value, () { toggleTheme(); }),
         ];
         auto topBar = WindowTitleBar(WindowChromeMode.rimless, leftKids, rightKids, windowControls);
@@ -677,9 +736,53 @@ struct PathmanGuiModel
         );
     }
 
+    private SeverityMeterOptions severityMeterOptions() const @safe
+    {
+        SeverityMeterOptions o;
+        o.height = 18f;
+        o.segments = 24;
+        o.squared = headroomMeterStyle == MeterStyle.segmentedSquared
+            || headroomMeterStyle == MeterStyle.continuousSquared;
+        return o;
+    }
+
+    private Widget buildHelperCard() @trusted
+    {
+        Widget[] body_ = [
+            HStack(
+                VectorIcon(iconHelperShield(), 20),
+                CardHeader("Explorer PATH Fix Helper",
+                    "Keeps Windows Explorer from dropping PATH folders past the 4,094-character limit.")
+            ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center),
+        ];
+        string stateText;
+        if (!helperStatus.cliFound)
+            stateText = "Not installed. Pathman can install it for you, without opening DevCentr.";
+        else if (helperStatus.hookActive)
+            stateText = "Enabled: the helper is active in the current Explorer session.";
+        else if (helperStatus.logonTaskInstalled)
+            stateText = "Installed: starts at logon, but the hook is not active in the current Explorer session.";
+        else
+            stateText = "Available on this PC but not enabled yet. Install it here to register it for logon and apply it now.";
+        body_ ~= Label(stateText, LabelStyle.secondary).wrap(true).width(Length.percent(100));
+
+        const bool active = helperStatus.hookActive;
+        Widget[] actions = [
+            IconLabelButton(iconInstallHelper(),
+                active ? "Reinstall Helper" : (helperStatus.cliFound ? "Install Helper" : "Download & Install Helper"),
+                () { actionInstallHelper(); },
+                active ? ButtonVariant.bordered : ButtonVariant.accent),
+            IconLabelButton(iconManageInDevCentr(), "Manage in DevCentr",
+                () { actionManageInDevCentr(); }, ButtonVariant.bordered),
+            Spacer(),
+        ];
+        body_ ~= HStack(actions).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center);
+        return Card(body_);
+    }
+
     private Widget buildOverviewPage() @trusted
     {
-        float pct = cast(float) combinedLen / 4094.0f;
+        float pct = meterPreviewValue >= 0f ? meterPreviewValue : cast(float) combinedLen / 4094.0f;
         int pctInt = cast(int)(pct * 100.0f + 0.5f);
         bool shimTopOk = (shimBaseIdx == 0 && shimAutoIdx == 1);
         bool psPatched = whereStatus.ps51Patched || whereStatus.pwsh7Patched;
@@ -721,7 +824,7 @@ struct PathmanGuiModel
                 Spacer(),
                 Label(format("%d / 4,094 chars (%d%%)", combinedLen, pctInt), LabelStyle.headline)
             ),
-            SegmentedMeterBar(pct, headroomMeterStyle, MeterTone.autoThreshold, 18f, 24),
+            SeveritySegmentedMeter(pct, severityMeterOptions(), darkMode.value),
             Label(headroomNote, LabelStyle.secondary).wrap(true).width(Length.percent(100)),
             HStack(statPills).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center)
         );
@@ -797,6 +900,7 @@ struct PathmanGuiModel
         return ScrollPanel(homeScrollY, 580,
             intro,
             healthCard,
+            buildHelperCard(),
             sectionTitle,
             shimsCard,
             whereCard,
@@ -824,7 +928,7 @@ struct PathmanGuiModel
         auto addBar = HStack(
             boundTextField(addDirText, `Add directory to PATH (e.g. C:\Tools\bin)...`).flexGrow(1),
             SwitchControl(addAsSystem, "System"),
-            StyledButton("Add", ButtonVariant.accent, () { actionAddPathEntry(); })
+            IconLabelButton(iconAdd(), "Add", () { actionAddPathEntry(); }, ButtonVariant.accent)
         ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center);
 
         auto filterBar = HStack(
@@ -834,10 +938,10 @@ struct PathmanGuiModel
 
         bool hasSel = selectedPathRow.value < visible.length;
         auto actionBar = HStack(
-            StyledButton("Move Top", ButtonVariant.bordered, () { actionMoveSelected(-9999); }, !hasSel),
-            StyledButton("Move Up", ButtonVariant.bordered, () { actionMoveSelected(-1); }, !hasSel),
-            StyledButton("Move Down", ButtonVariant.bordered, () { actionMoveSelected(1); }, !hasSel),
-            StyledButton("Remove", ButtonVariant.destructive, () { actionRemoveSelectedPath(); }, !hasSel),
+            IconLabelButton(iconMoveTop(), "Move Top", () { actionMoveSelected(-9999); }, ButtonVariant.bordered, !hasSel),
+            IconLabelButton(iconMoveUp(), "Move Up", () { actionMoveSelected(-1); }, ButtonVariant.bordered, !hasSel),
+            IconLabelButton(iconMoveDown(), "Move Down", () { actionMoveSelected(1); }, ButtonVariant.bordered, !hasSel),
+            IconLabelButton(iconRemove(), "Remove", () { actionRemoveSelectedPath(); }, ButtonVariant.destructive, !hasSel),
             Spacer(),
             Label(format("Showing %d of %d entries", visible.length, rawEntries.length), LabelStyle.secondary)
         ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center);
@@ -868,8 +972,8 @@ struct PathmanGuiModel
                 SegmentedControl(modes, extendModeIdx),
                 Spacer(),
                 StyledButton("Fix Shim Priority", shimTopOk ? ButtonVariant.bordered : ButtonVariant.accent, () { actionFixShimPriority(); }),
-                StyledButton("Sync Now", ButtonVariant.accent, () { actionExtendSync(); }),
-                StyledButton("Clear Auto Shims", ButtonVariant.destructive, () { actionClearAutoShims(); }, autoShims.length == 0)
+                IconLabelButton(iconRecheckPath(), "Sync Now", () { actionExtendSync(); }, ButtonVariant.accent),
+                IconLabelButton(iconRemove(), "Clear Auto Shims", () { actionClearAutoShims(); }, ButtonVariant.destructive, autoShims.length == 0)
             ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center)
         );
 
@@ -881,8 +985,8 @@ struct PathmanGuiModel
                 "Directories registered here are auto-shimmed into <shim-dir>\\auto without adding them to Registry PATH."),
             HStack(
                 boundTextField(extDirInput, `Add extended bin folder (e.g. D:\PortableTools\bin)...`).flexGrow(1),
-                StyledButton("Add Extended Dir", ButtonVariant.accent, () { actionAddExtendedDir(); }),
-                StyledButton("Remove Selected", ButtonVariant.destructive, () { actionRemoveSelectedExtended(); }, selectedExtIdx.value >= extendedDirs.length)
+                IconLabelButton(iconExtendedDir(), "Add Extended Dir", () { actionAddExtendedDir(); }, ButtonVariant.accent),
+                IconLabelButton(iconRemove(), "Remove Selected", () { actionRemoveSelectedExtended(); }, ButtonVariant.destructive, selectedExtIdx.value >= extendedDirs.length)
             ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center),
             extRows.length > 0
                 ? ListView(extRows, selectedExtIdx, 24)
@@ -931,7 +1035,7 @@ struct PathmanGuiModel
                 Label(format("Duplicate / Shadowed Binaries (%d)", conflicts.length), LabelStyle.title2),
                 Label("Blocked from hijacking higher-priority commands. Pin a skipped target explicitly into base <shim-dir> if you want it to win.", LabelStyle.secondary)
             ).spacing(2).flexGrow(1),
-            StyledButton("Pin Skipped to Base Shim", ButtonVariant.accent, () { actionPinSelectedConflict(); }, !hasSel)
+            IconLabelButton(iconPin(), "Pin Skipped to Base Shim", () { actionPinSelectedConflict(); }, ButtonVariant.accent, !hasSel)
         ).spacing(10).width(Length.percent(100)).alignItems(AlignItems.Center);
 
         Widget listContent = conflictRows.length > 0
@@ -990,7 +1094,7 @@ struct PathmanGuiModel
             Label("Shim-Aware Command Lookup (path which)", LabelStyle.title2),
             HStack(
                 queryField,
-                StyledButton("Lookup", ButtonVariant.accent, () { actionRunLookup(); })
+                IconLabelButton(iconLookup(), "Lookup", () { actionRunLookup(); }, ButtonVariant.accent)
             ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center),
             ScrollPanel(lookupScrollY, 480, resultWidgets).flexGrow(1)
         ).spacing(10).width(Length.percent(100)).height(Length.percent(100)).alignItems(AlignItems.Stretch);

@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- Fixed the `pathman-gui` left sidebar staying stuck on the last page: each row's click handler captured the shared `foreach` loop variable, so every row selected the last item. Each row now gets its handler from `makeNavClickHandler(idx)`, the same fix DevCentr uses (`makeSidebarClickHandler`). `--headless-test` now clicks through the sidebar and checks each click lands on the clicked page.
+
+### Added
+- Sidebar rows show icons, and core action buttons (Add, Move Top/Up/Down, Remove, Sync Now, Clear Auto Shims, Add Extended Dir, Pin, Lookup, Install Helper, Manage in DevCentr) pair an icon with their label. Icons are Lucide SVGs (ISC license) vendored in `assets/icons/lucide/` with the license text.
+- New **Explorer PATH Fix Helper** card on Home: **Install Helper** installs/enables the helper from standalone Pathman (`explorer-path-fix install --apply`, or WinGet `DevCentr.ExplorerPathFix` first if the CLI is missing), and **Manage in DevCentr** opens the deep link `devcentr://helpers/explorer-path-fix` (falls back to launching `Vibrato.exe` with that URI when the scheme is not registered).
+- `--screenshot-page=<home|path|shims|conflicts|lookup|updates>` and `--screenshot-meter-value=<0..1>` flags for visual checks.
+
+### Changed
+- The top-bar Refresh icon button now shows the label **Recheck PATH variable**.
+- The Home headroom meter colors each segment by severity hue based on position (green on the left through yellow and orange to red on the right) instead of painting every filled segment red at critical. The partial fill of the boundary segment is kept. Implemented in `pathman_gui.severity_meter` because the pinned `dui` MeterBar has no per-segment hue mode.
+
+
 ## [0.6.0] - 2026-12-21
 
 ### Added
