@@ -9,6 +9,6 @@ targetName "explorer-path-fix"
 targetPath "bin"
 sourcePaths "source"
 
-dependency "prohelp" version="~>0.5.0"
+dependency "prohelp" version="~>0.8.0"
 
 libs "ntdll" platform="windows"

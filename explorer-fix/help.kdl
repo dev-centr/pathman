@@ -5,12 +5,10 @@ command "explorer-path-fix" {
     homepage "https://github.com/dev-centr/pathman"
     docs "https://docs.devcentr.org/general-knowledge/reference/windows-path-truncation/"
     issues "https://github.com/dev-centr/pathman/issues"
-
-    section "start" {
+    topic "start" {
         summary "Common commands to run first"
-        inline true
+        inline #true
         content "explorer-path-fix <command> [options]"
-
         example "Check OS build, architecture, shell32 export, and Explorer import compatibility" "explorer-path-fix compat"
         example "Run isolated behavioral self-test (loads hook DLL in a disposable child process)" "explorer-path-fix verify"
         example "Check live PATH health, edge-case warnings, and Explorer hook status" "explorer-path-fix status"
@@ -19,100 +17,80 @@ command "explorer-path-fix" {
         example "Register logon task so the fix survives reboots and Explorer restarts" "explorer-path-fix install"
         example "Remove logon task and unload hook cleanly" "explorer-path-fix uninstall"
     }
-
-    section "commands" {
+    topic "commands" {
         summary "Subcommands"
-        inline true
-
-        section "compat" {
+        inline #true
+        topic "compat" {
             summary "Pre-flight compatibility check (Windows build, arch match, shell32 export, explorerframe/explorer IAT)"
             content "explorer-path-fix compat [--json] [--dll <path>]"
-
             dominance "high" {
                 option "--json" "Emit structured JSON compatibility report (exits 3 if incompatible)"
                 option "--dll" "Explicit path to explorer-path-fix-hook.dll"
             }
         }
-
-        section "verify" {
+        topic "verify" {
             summary "Behavioral self-test: exercises the hook DLL in a disposable child process (zero risk to Explorer)"
             content "explorer-path-fix verify [--json] [--dll <path>]"
-
             dominance "high" {
                 option "--json" "Emit structured JSON behavioral verification report"
                 option "--dll" "Explicit path to explorer-path-fix-hook.dll"
             }
         }
-
-        section "status" {
+        topic "status" {
             summary "Inspect Registry PATH lengths, dropped entries, breaking edge cases, and active Explorer hook state"
             content "explorer-path-fix status [--json]"
-
             dominance "high" {
                 option "--json" "Emit structured JSON status and warnings"
             }
         }
-
-        section "apply" {
+        topic "apply" {
             summary "Load explorer-path-fix-hook.dll into running explorer.exe and repair PEB PATH now"
             content "explorer-path-fix apply [--dll <path>]"
-
             dominance "high" {
                 option "--dll" "Explicit path to explorer-path-fix-hook.dll"
             }
         }
-
-        section "watch" {
+        topic "watch" {
             summary "Run lightweight TaskbarCreated watcher to re-apply automatically if explorer.exe restarts"
             content "explorer-path-fix watch [--shells] [--dll <path>]"
-
             dominance "high" {
                 option "--shells" "Also keep the PATH fix loaded in rustyfiles and Arke (what the logon task runs)"
                 option "--dll" "Explicit path to explorer-path-fix-hook.dll"
             }
         }
-
-        section "install" {
+        topic "install" {
             summary "Register idempotent logon scheduled task that runs watch --shells (user scope needs no elevation; --machine needs admin)"
             content "explorer-path-fix install [--machine] [--apply]"
-
             dominance "high" {
                 option "--machine" "Install machine-wide logon task (requires elevation)"
                 option "--apply" "Also apply immediately to the running explorer.exe"
             }
         }
-
-        section "uninstall" {
+        topic "uninstall" {
             summary "Remove scheduled task and signal active Explorer hook to detach"
             content "explorer-path-fix uninstall"
         }
-
-        section "shells" {
+        topic "shells" {
             summary "Read-only report of running rustyfiles and Arke processes: PATH fix loaded, PATH length vs Registry PATH"
             content "explorer-path-fix shells [--target rustyfiles|arke] [--json]"
         }
-
-        section "apply-shell" {
+        topic "apply-shell" {
             summary "Load the PATH fix into running rustyfiles or Arke processes so programs they start inherit the full Registry PATH"
             content "explorer-path-fix apply-shell [--target rustyfiles|arke] [--pid <pid>] [--dll <path>]"
         }
-
-        section "refresh-shell" {
+        topic "refresh-shell" {
             summary "Ask the PATH fix loaded in rustyfiles or Arke to rebuild PATH from the Registry again"
             content "explorer-path-fix refresh-shell [--target rustyfiles|arke] [--pid <pid>]"
         }
-
-        section "remove-shell" {
+        topic "remove-shell" {
             summary "Unload the PATH fix from rustyfiles or Arke processes"
             content "explorer-path-fix remove-shell [--target rustyfiles|arke] [--pid <pid>]"
         }
-
-        section "watch-shells" {
+        topic "watch-shells" {
             summary "Keep the PATH fix loaded in rustyfiles/Arke and refresh it when the Registry PATH changes (runs until stopped)"
             content "explorer-path-fix watch-shells [--target rustyfiles|arke] [--dll <path>]"
         }
-
-        section "remove-hook" {
+        topic "remove-hook" {
             summary "Signal the hook inside running explorer.exe to restore IAT and detach without rebooting"
             content "explorer-path-fix remove-hook"
         }

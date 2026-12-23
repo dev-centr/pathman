@@ -32,7 +32,7 @@ installer {
         file "pathman.exe"
         file "path.exe"
         file "pathman-where.exe"
-        file "profiles.sdl"
+        file "profiles.kdl"
         file "LICENSE"
         file "VERSION"
     }

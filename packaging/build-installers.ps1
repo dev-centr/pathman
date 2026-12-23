@@ -54,13 +54,13 @@ try {
             Name     = "pathman"
             Manifest = "packaging\ibex\pathman\installer.kdl"
             OutFile  = "Pathman-$Version-windows-x64-setup.exe"
-            Files    = @("pathman.exe", "path.exe", "pathman-where.exe", "profiles.sdl", "LICENSE", "VERSION")
+            Files    = @("pathman.exe", "path.exe", "pathman-where.exe", "profiles.kdl", "LICENSE", "VERSION")
         },
         @{
             Name     = "pathman-gui"
             Manifest = "packaging\ibex\pathman-gui\installer.kdl"
             OutFile  = "PathmanGui-$Version-windows-x64-setup.exe"
-            Files    = @("pathman-gui.exe", "assets\icons\pathman.ico", "pathman.exe", "path.exe", "pathman-where.exe", "profiles.sdl", "LICENSE", "VERSION")
+            Files    = @("pathman-gui.exe", "assets\icons\pathman.ico", "pathman.exe", "path.exe", "pathman-where.exe", "profiles.kdl", "LICENSE", "VERSION")
         },
         @{
             Name     = "explorer-path-fix"

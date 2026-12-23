@@ -10,7 +10,7 @@
 !/dub.sdl
 !/VERSION
 !/dub.selections.json
-!/profiles.sdl
+!/profiles.kdl
 !/shim_bridge.c
 
 !/source/
@@ -23,7 +23,7 @@
 !/docs/**
 !/explorer-fix/
 !/explorer-fix/dub.sdl
-!/explorer-fix/help.sdl
+!/explorer-fix/help.kdl
 !/explorer-fix/README.md
 !/explorer-fix/source/
 !/explorer-fix/source/**

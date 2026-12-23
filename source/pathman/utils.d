@@ -19,7 +19,7 @@ unittest
 import core.sys.windows.windows;
 import pathman.registry;
 import pathman.shims;
-import sdlang;
+import kdl;
 import std.algorithm : canFind;
 import std.array : split;
 import std.file : exists, isDir, isFile, readText;
@@ -55,23 +55,31 @@ string expandEnvironmentStrings(string input) {
 }
 
 Profile[] loadProfiles() {
-    if (!exists("profiles.sdl")) return [];
+    if (!exists("profiles.kdl")) return [];
 
     try {
-        string content = readText("profiles.sdl");
-        Tag root = parseSource(content);
+        string content = readText("profiles.kdl");
+        KdlDocument root = parseKdl(content);
         Profile[] profiles;
 
-        foreach (profilesTag; root.tags) {
-            if (profilesTag.name == "profiles") {
-                foreach (pTag; profilesTag.tags) {
-                    if (pTag.name == "profile") {
-                        Profile p;
-                        if (pTag.values.length > 0) p.name = pTag.values[0].get!string;
+        string childStr(const ref KdlNode n, string key) {
+            auto c = n.child(key);
+            if (c !is null && c.arguments.length > 0 && c.arguments[0].kind == KdlValueKind.string_)
+                return c.arguments[0].asString;
+            return "";
+        }
 
-                        p.queryCommand = pTag.getTagValue!string("query_command", "");
-                        p.description = pTag.getTagValue!string("description", "");
-                        p.runAdvice = pTag.getTagValue!string("run_advice", "");
+        foreach (profilesNode; root.nodes) {
+            if (profilesNode.name == "profiles") {
+                foreach (pNode; profilesNode.children) {
+                    if (pNode.name == "profile") {
+                        Profile p;
+                        if (pNode.arguments.length > 0 && pNode.arguments[0].kind == KdlValueKind.string_)
+                            p.name = pNode.arguments[0].asString;
+
+                        p.queryCommand = childStr(pNode, "query_command");
+                        p.description = childStr(pNode, "description");
+                        p.runAdvice = childStr(pNode, "run_advice");
 
                         profiles ~= p;
                     }
@@ -80,7 +88,7 @@ Profile[] loadProfiles() {
         }
         return profiles;
     } catch (Exception e) {
-        writeln("Note: Using default behavior (profiles.sdl not found or invalid: ", e.msg, ")");
+        writeln("Note: Using default behavior (profiles.kdl not found or invalid: ", e.msg, ")");
         return [];
     }
 }

@@ -14,16 +14,11 @@ import pathfix.health : statusToJson = toJson;
 import pathfix.verify : verifyToJson = toJson;
 import std.conv : to;
 
-private immutable string embeddedHelpSdl = import("help.sdl");
+private immutable string embeddedHelpKdl = import("help.kdl");
 
 int main(string[] args)
 {
-    auto helpCfg = InterceptConfig.fromContent(embeddedHelpSdl, "help.sdl");
-    if (args.length < 2)
-    {
-        intercept([args[0], "-help"], helpCfg);
-        return 0;
-    }
+    auto helpCfg = InterceptConfig.fromContent(embeddedHelpKdl, "help.kdl");
     auto helpResult = interceptHelp(args, helpCfg);
     if (helpResult.consumed)
         return helpResult.exitCode;

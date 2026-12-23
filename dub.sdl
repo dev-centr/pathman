@@ -2,7 +2,7 @@ name "pathman"
 description "Windows PATH management CLI, GUI, live health diagnostics, and standalone Explorer PATH un-truncator"
 authors "DevCentr"
 license "MIT"
-dependency "sdlang-d" version="~>0.10.6"
+dependency "kdl" version="~>0.2.0"
 
 targetType "executable"
 targetName "pathman"
