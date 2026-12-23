@@ -4,7 +4,7 @@ module pathman_gui.app_ui;
 import app_essentials;
 import app_essentials.versioning : isNewerVersion;
 import dui;
-import dui.meter : MeterBar;
+import dui.display.meter : MeterBar;
 import dui.updates_diagnostics;
 import pathman.registry;
 import pathman_gui.icons;

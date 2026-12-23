@@ -21,7 +21,7 @@ subPackage {
     mainSourceFile "gui/source/gui_main.d"
     dependency "pathman" path="."
     dependency "app-essentials" repository="git+https://github.com/dev-centr/app-essentials.git" version="ea359818b357652d000018c0b19161c1534e892d"
-    dependency "dui" repository="git+https://github.com/dlang-supplemental/dui.git" version="a396fbf1eb404f101b53252a4b7a1cd24c778502"
+    dependency "dui" version="~>0.2.0"
     dependency "dew" repository="git+https://github.com/dlang-supplemental/dew.git" version="96c25d557a4a65f1d916b651d8f315aad9d1a51b"
     dependency "tgc" version="~>0.2.1"
     subConfiguration "pathman" "library"
