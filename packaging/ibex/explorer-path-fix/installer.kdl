@@ -1,0 +1,38 @@
+installer {
+    name "Explorer PATH Fix"
+    version "0.6.0"
+    id "DevCentr.ExplorerPathFix"
+    publisher "DevCentr"
+    description "Standalone Windows Explorer, rustyfiles, and Arke PATH truncation repair hook and logon watcher"
+    plugin "nsis"
+    app-kind "cli"
+    exe "explorer-path-fix.exe"
+    add-to-path true
+    path-mode "shim"
+    shim-scope "user"
+    extras {
+        installDir "$LOCALAPPDATA\\Programs\\DevCentr\\ExplorerPathFix"
+        outFile "ExplorerPathFix-0.6.0-windows-x64-setup.exe"
+        requestExecutionLevel "user"
+        productCode "{9F21B525-8366-40DE-DE45-B18A726E5003}"
+        upgradeCode "{A032C636-9477-41EF-EF56-C29B837F6003}"
+    }
+    shims {
+        shim "explorer-path-fix" target="explorer-path-fix.exe"
+    }
+    scheduled-tasks {
+        task "Desktop-Tooling\\ExplorerPathFix" exe="explorer-path-fix.exe" args="watch" trigger="logon" run-level="limited"
+    }
+    post-install {
+        run "explorer-path-fix.exe" args="apply"
+    }
+    pre-uninstall {
+        run "explorer-path-fix.exe" args="remove-hook"
+    }
+    files {
+        file "explorer-path-fix.exe"
+        file "explorer-path-fix-hook.dll"
+        file "LICENSE"
+        file "VERSION"
+    }
+}
