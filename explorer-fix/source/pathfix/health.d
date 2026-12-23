@@ -44,6 +44,9 @@ struct PathFixStatus
     size_t missingDirCount = 0;
     size_t droppedUserEntries = 0;
     uint explorerPid = 0;
+    uint firstTrayPid = 0;          /// owner of the first Shell_TrayWnd (what FindWindowW returns)
+    string firstTrayProcess;        /// its executable name; not explorer.exe when an alternative shell owns a taskbar window
+    bool alternativeShellTray = false;
     bool hookDllPresent = false;
     string hookDllPath;
     bool hookActive = false;
@@ -147,6 +150,9 @@ JSONValue toJson(const ref PathFixStatus s)
     j["missingDirCount"] = cast(long) s.missingDirCount;
     j["droppedUserEntries"] = cast(long) s.droppedUserEntries;
     j["explorerPid"] = cast(long) s.explorerPid;
+    j["firstTrayPid"] = cast(long) s.firstTrayPid;
+    j["firstTrayProcess"] = s.firstTrayProcess;
+    j["alternativeShellTray"] = s.alternativeShellTray;
     j["hookDllPresent"] = s.hookDllPresent;
     j["hookDllPath"] = s.hookDllPath;
     j["hookActive"] = s.hookActive;
@@ -172,7 +178,7 @@ JSONValue toJson(const ref PathFixStatus s)
 /// Collect live Windows PATH health, Registry audit, and active Explorer hook status.
 PathFixStatus collectLiveStatus(string explicitDllPath = "")
 {
-    import pathfix.injector : findHookDll, findExplorerTrayPid, isHookActiveForPid, isLogonTaskInstalled;
+    import pathfix.injector : findHookDll, findExplorerTrayPid, firstTrayWindow, isHookActiveForPid, isLogonTaskInstalled;
 
     PathFixStatus st;
     version (Windows)
@@ -227,6 +233,10 @@ PathFixStatus collectLiveStatus(string explicitDllPath = "")
         st.hookDllPath = findHookDll(explicitDllPath);
         st.hookDllPresent = st.hookDllPath.length > 0;
         st.explorerPid = findExplorerTrayPid();
+        auto firstTray = firstTrayWindow();
+        st.firstTrayPid = firstTray.pid;
+        st.firstTrayProcess = firstTray.processName;
+        st.alternativeShellTray = firstTray.pid != 0 && firstTray.processName != "explorer.exe";
         st.hookActive = st.explorerPid != 0 && isHookActiveForPid(st.explorerPid);
         st.logonTaskInstalled = isLogonTaskInstalled();
         st.compatibility = runCompatibilityCheck(explicitDllPath);

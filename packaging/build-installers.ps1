@@ -61,6 +61,12 @@ try {
             Manifest = "packaging\ibex\pathman-gui\installer.kdl"
             OutFile  = "PathmanGui-$Version-windows-x64-setup.exe"
             Files    = @("pathman-gui.exe", "assets\icons\pathman.ico", "pathman.exe", "path.exe", "pathman-where.exe", "profiles.sdl", "LICENSE", "VERSION")
+        },
+        @{
+            Name     = "explorer-path-fix"
+            Manifest = "packaging\ibex\explorer-path-fix\installer.kdl"
+            OutFile  = "ExplorerPathFix-$Version-windows-x64-setup.exe"
+            Files    = @("explorer-fix\bin\explorer-path-fix.exe", "explorer-fix\bin\explorer-path-fix-hook.dll", "LICENSE", "VERSION")
         }
     )
 

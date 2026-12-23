@@ -6,10 +6,15 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 - Fixed the `pathman-gui` left sidebar staying stuck on the last page: each row's click handler captured the shared `foreach` loop variable, so every row selected the last item. Each row now gets its handler from `makeNavClickHandler(idx)`, the same fix DevCentr uses (`makeSidebarClickHandler`). `--headless-test` now clicks through the sidebar and checks each click lands on the clicked page.
+- `explorer-path-fix` `status`, `apply` and `remove-hook` now target the `Shell_TrayWnd` owned by `explorer.exe` instead of the first `Shell_TrayWnd`. With the rustyfiles shell running, the first one belongs to the rustyfiles dock, so status checked the wrong process and apply would have hooked rustyfiles instead of Explorer. `status --json` adds `firstTrayPid`, `firstTrayProcess` and `alternativeShellTray`.
+- The per-user logon task is now registered from XML (`LogonTrigger` naming the current user, `conhost.exe --headless` so no console window appears) because `schtasks /Create /SC ONLOGON` fails with "Access is denied" without elevation. The Explorer PATH Fix installer no longer relies on ibex `scheduled-tasks`; its post-install step runs `install --apply` and `apply-shell`, and pre-uninstall runs `uninstall` (which also stops the watcher and unloads the shells).
+- The logon task runs `watch --shells`, so the Explorer watcher and the rustyfiles/Arke watcher are both covered at logon.
+- `shells` treats a PATH as matching the Registry when it differs only by duplicate entries, since the hook removes duplicates.
 
 ### Added
 - Sidebar rows show icons, and core action buttons (Add, Move Top/Up/Down, Remove, Sync Now, Clear Auto Shims, Add Extended Dir, Pin, Lookup, Install Helper, Manage in DevCentr) pair an icon with their label. Icons are Lucide SVGs (ISC license) vendored in `assets/icons/lucide/` with the license text.
 - New **Explorer PATH Fix Helper** card on Home: **Install Helper** installs/enables the helper from standalone Pathman (`explorer-path-fix install --apply`, or WinGet `DevCentr.ExplorerPathFix` first if the CLI is missing), and **Manage in DevCentr** opens the deep link `devcentr://helpers/explorer-path-fix` (falls back to launching `Vibrato.exe` with that URI when the scheme is not registered).
+- PATH-fix integration for the rustyfiles shell and Arke: `shells` (read-only report), `apply-shell`, `refresh-shell`, `remove-shell` and `watch-shells`. The hook DLL now also listens on `Local\ExplorerPathFix_Refresh_<pid>` so a loaded PATH fix can rebuild PATH on request in shells that never call `RegenerateUserEnvironment`.
 - `--screenshot-page=<home|path|shims|conflicts|lookup|updates>` and `--screenshot-meter-value=<0..1>` flags for visual checks.
 
 ### Changed
