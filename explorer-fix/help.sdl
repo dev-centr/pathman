@@ -64,11 +64,16 @@ command "explorer-path-fix" {
 
         section "watch" {
             summary "Run lightweight TaskbarCreated watcher to re-apply automatically if explorer.exe restarts"
-            content "explorer-path-fix watch [--dll <path>]"
+            content "explorer-path-fix watch [--shells] [--dll <path>]"
+
+            dominance "high" {
+                option "--shells" "Also keep the PATH fix loaded in rustyfiles and Arke (what the logon task runs)"
+                option "--dll" "Explicit path to explorer-path-fix-hook.dll"
+            }
         }
 
         section "install" {
-            summary "Register idempotent logon scheduled task (user scope by default, or --machine with admin)"
+            summary "Register idempotent logon scheduled task that runs watch --shells (user scope needs no elevation; --machine needs admin)"
             content "explorer-path-fix install [--machine] [--apply]"
 
             dominance "high" {

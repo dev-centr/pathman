@@ -20,14 +20,14 @@ installer {
     shims {
         shim "explorer-path-fix" target="explorer-path-fix.exe"
     }
-    scheduled-tasks {
-        task "Desktop-Tooling\\ExplorerPathFix" exe="explorer-path-fix.exe" args="watch" trigger="logon" run-level="limited"
-    }
+    // The logon task is registered by the app itself (install): ibex scheduled-tasks emit
+    // "schtasks /SC ONLOGON", which Windows refuses for a non-elevated per-user install.
     post-install {
-        run "explorer-path-fix.exe" args="apply"
+        run "explorer-path-fix.exe" args="install --apply"
+        run "explorer-path-fix.exe" args="apply-shell"
     }
     pre-uninstall {
-        run "explorer-path-fix.exe" args="remove-hook"
+        run "explorer-path-fix.exe" args="uninstall"
     }
     files {
         file "explorer-path-fix.exe"

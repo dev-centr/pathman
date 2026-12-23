@@ -51,6 +51,8 @@ int main(string[] args)
             return cmdInstall(rest);
         case "uninstall":
             writeln(uninstallLogonTask());
+            try writeln(removeFromShells("", 0));
+            catch (Exception) {}
             return 0;
         case "shells":
             return cmdShells(rest);
@@ -208,9 +210,28 @@ private int cmdApply(string[] args)
 private int cmdWatch(string[] args)
 {
     string dllPath;
+    bool withShells = false;
     for (size_t i = 0; i < args.length; i++)
     {
         if (args[i] == "--dll" && i + 1 < args.length) dllPath = args[++i];
+        else if (args[i] == "--shells") withShells = true;
+    }
+    if (withShells)
+    {
+        // Also keep rustyfiles and Arke covered: a daemon thread runs the shell watcher while the
+        // main thread runs the Explorer (TaskbarCreated) message loop.
+        import core.thread : Thread;
+        import core.time : seconds;
+        auto shellWatcher = new Thread({
+            for (;;)
+            {
+                try watchShells("", dllPath);
+                catch (Exception) {}
+                Thread.sleep(5.seconds);
+            }
+        });
+        shellWatcher.isDaemon = true;
+        shellWatcher.start();
     }
     return runTaskbarWatcher(dllPath);
 }

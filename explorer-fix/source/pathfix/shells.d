@@ -303,7 +303,8 @@ version (Windows)
         return r;
     }
 
-    /// True when both PATHs list the same entries in the same order (case and trailing slash ignored).
+    /// True when both PATHs list the same entries in the same order (case, trailing slash and
+    /// duplicate entries ignored: the PATH fix removes duplicates when it rebuilds PATH).
     bool samePathEntries(string a, string b) pure @safe
     {
         import std.string : strip;
@@ -314,8 +315,11 @@ version (Windows)
             return t;
         }
         string[] sa, sb;
-        foreach (p; splitOnSemiRaw(a)) if (p.strip().length) sa ~= p;
-        foreach (p; splitOnSemiRaw(b)) if (p.strip().length) sb ~= p;
+        bool[string] seenA, seenB;
+        foreach (p; splitOnSemiRaw(a))
+            if (p.strip().length && norm(p) !in seenA) { seenA[norm(p)] = true; sa ~= p; }
+        foreach (p; splitOnSemiRaw(b))
+            if (p.strip().length && norm(p) !in seenB) { seenB[norm(p)] = true; sb ~= p; }
         if (sa.length != sb.length) return false;
         foreach (i; 0 .. sa.length)
             if (norm(sa[i]) != norm(sb[i])) return false;
@@ -327,6 +331,7 @@ version (Windows)
         assert(samePathEntries("C:\\A;C:\\B\\", "c:\\a\\;C:\\b"));
         assert(!samePathEntries("C:\\A;C:\\B", "C:\\B;C:\\A"));
         assert(!samePathEntries("C:\\A", "C:\\A;C:\\B"));
+        assert(samePathEntries("C:\\A;C:\\B;c:\\a\\", "C:\\A;C:\\B"));
     }
 
     /// Running processes of the known shell targets (or one target), with hook state and PATH comparison.

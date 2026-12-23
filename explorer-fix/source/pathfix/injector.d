@@ -2,6 +2,7 @@ module pathfix.injector;
 
 import std.exception : enforce;
 import std.file : exists, thisExePath;
+import std.array : replace;
 import std.format : format;
 import std.path : absolutePath, buildNormalizedPath, buildPath, dirName;
 import std.process : execute;
@@ -26,6 +27,39 @@ string findHookDll(string explicitOverride = "")
             return c;
     }
     return "";
+}
+
+/// Escape text for an XML element body.
+private string xmlEscape(string s)
+{
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+}
+
+/// Task Scheduler XML for a per-user logon task. "schtasks /Create /SC ONLOGON" is refused for a
+/// non-elevated user (Access is denied), but a task imported from XML whose LogonTrigger names
+/// the current user and which runs with that user limited token needs no elevation.
+/// The action runs the watcher through "conhost.exe --headless" so no console window appears.
+string buildLogonTaskXml(string user, string conhostExe, string watcherExe)
+{
+    string args = "--headless \"" ~ watcherExe ~ "\" watch --shells";
+    return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n"
+        ~ "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n"
+        ~ "  <RegistrationInfo><Description>Keeps the full Registry PATH in Explorer, rustyfiles and Arke at logon (Explorer PATH Fix).</Description></RegistrationInfo>\n"
+        ~ "  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>" ~ xmlEscape(user) ~ "</UserId></LogonTrigger></Triggers>\n"
+        ~ "  <Principals><Principal id=\"Author\"><UserId>" ~ xmlEscape(user) ~ "</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\n"
+        ~ "  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Enabled>true</Enabled></Settings>\n"
+        ~ "  <Actions Context=\"Author\"><Exec><Command>" ~ xmlEscape(conhostExe) ~ "</Command><Arguments>" ~ xmlEscape(args) ~ "</Arguments></Exec></Actions>\n"
+        ~ "</Task>\n";
+}
+
+unittest
+{
+    import std.algorithm : canFind;
+    auto x = buildLogonTaskXml("PC\\me&co", "C:\\Windows\\System32\\conhost.exe", "C:\\Apps\\explorer-path-fix.exe");
+    assert(x.canFind("<UserId>PC\\me&amp;co</UserId>"));
+    assert(x.canFind("<LogonTrigger>"));
+    assert(x.canFind("<RunLevel>LeastPrivilege</RunLevel>"));
+    assert(x.canFind("--headless &quot;C:\\Apps\\explorer-path-fix.exe&quot; watch --shells"));
 }
 
 version (Windows)
@@ -234,31 +268,54 @@ version (Windows)
         }
     }
 
-    /// Register idempotent logon Scheduled Task (per-user by default, or highest-privilege with --machine).
+    /// Register idempotent logon Scheduled Task. Per-user (default) imports an XML task that needs no
+    /// elevation; --machine keeps the elevated "schtasks /SC ONLOGON /RL HIGHEST" form.
+    /// The task runs "watch --shells", so Explorer, rustyfiles and Arke are all covered at logon.
     string installLogonTask(bool machineScope, bool applyNow, string explicitDllPath = "")
     {
+        import std.file : remove, tempDir, write;
+        import std.process : environment;
+        import std.utf : toUTF16;
+        import std.uuid : randomUUID;
+
         string exe = buildNormalizedPath(absolutePath(thisExePath()));
-        string taskCmd = `"` ~ exe ~ `" watch`;
-        string[] args = [
-            "schtasks", "/Create", "/F",
-            "/TN", TASK_NAME_USER,
-            "/TR", taskCmd,
-            "/SC", "ONLOGON",
-        ];
+        string conhost = buildPath(environment.get("SystemRoot", "C:\\Windows"), "System32", "conhost.exe");
+        string taskCmd = "\"" ~ conhost ~ "\" --headless \"" ~ exe ~ "\" watch --shells";
+        string[] args;
+        string xmlPath;
+        scope (exit)
+        {
+            if (xmlPath.length > 0 && exists(xmlPath))
+                remove(xmlPath);
+        }
         if (machineScope)
         {
-            args ~= ["/RL", "HIGHEST"];
+            args = ["schtasks", "/Create", "/F", "/TN", TASK_NAME_USER, "/TR", taskCmd, "/SC", "ONLOGON", "/RL", "HIGHEST"];
+        }
+        else
+        {
+            string user = environment.get("USERDOMAIN", "") ~ "\\" ~ environment.get("USERNAME", "");
+            enforce(environment.get("USERNAME", "").length > 0, "USERNAME is not set; cannot register a per-user logon task.");
+            xmlPath = buildPath(tempDir(), "explorer-path-fix-task-" ~ randomUUID().toString() ~ ".xml");
+            ubyte[] bytes = [0xFF, 0xFE];
+            bytes ~= cast(const(ubyte)[]) toUTF16(buildLogonTaskXml(user, conhost, exe));
+            write(xmlPath, bytes);
+            args = ["schtasks", "/Create", "/F", "/TN", TASK_NAME_USER, "/XML", xmlPath];
         }
 
         auto res = execute(args);
         enforce(res.status == 0,
-            format("Failed to register logon task (exit %d — %s). If elevation was declined, you can retry anytime with `explorer-path-fix install`.",
+            format("Failed to register logon task (exit %d - %s). If elevation was declined, you can retry anytime with explorer-path-fix install.",
                 res.status, res.output.strip()));
 
-        string msg = format("Installed logon task '%s' -> %s", TASK_NAME_USER, taskCmd);
+        string msg = format("Installed logon task %s -> %s", TASK_NAME_USER, taskCmd);
         if (applyNow)
         {
             msg ~= "\n" ~ applyToRunningExplorer(explicitDllPath);
+            // Start the watcher now (a no-op if it is already running) so the shells are covered
+            // without waiting for the next logon.
+            auto run = execute(["schtasks", "/Run", "/TN", TASK_NAME_USER]);
+            msg ~= run.status == 0 ? "\nStarted the logon watcher now." : "\nCould not start the logon watcher now: " ~ run.output.strip();
         }
         return msg;
     }
@@ -266,6 +323,7 @@ version (Windows)
     /// Uninstall logon Scheduled Task and detach active hook.
     string uninstallLogonTask()
     {
+        execute(["schtasks", "/End", "/TN", TASK_NAME_USER]);
         string detachMsg = removeHookFromRunningExplorer();
         auto res = execute(["schtasks", "/Delete", "/F", "/TN", TASK_NAME_USER]);
         if (res.status == 0)

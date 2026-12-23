@@ -56,6 +56,7 @@ equivalent integration loads the same hook DLL into those processes from outside
 - `explorer-path-fix refresh-shell` asks a loaded PATH fix to rebuild PATH again. These shells never
   call `RegenerateUserEnvironment`, so the DLL's IAT hook never fires in them; the DLL now also waits
   on `Local\ExplorerPathFix_Refresh_<pid>`.
+- `explorer-path-fix watch --shells` is what the logon task runs: it keeps Explorer covered (TaskbarCreated watcher) and also runs the `watch-shells` loop below on a background thread. `install` registers it as a per-user XML task (a plain `schtasks /SC ONLOGON` is refused without elevation) launched through `conhost.exe --headless` so no console window appears.
 - `explorer-path-fix watch-shells` keeps the PATH fix loaded as shell processes start and refreshes
   it when the Registry PATH changes.
 - `explorer-path-fix remove-shell` unloads it again.
