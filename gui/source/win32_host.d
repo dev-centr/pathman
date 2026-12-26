@@ -7,6 +7,21 @@ module pathman_gui.win32_host;
 import dui;
 import std.stdio : stderr;
 
+version (Windows)
+{
+    import dew.raster;
+    import dui.window.win32_startup : applyDuiRasterPolicy, applyResolvedDuiUiFont,
+        duiGdiFontQuality, prepareDuiWin32Host;
+}
+
+/// Paint with a face that is actually installed. The face and render defaults
+/// come from DUI, so Pathman does not pick its own font or smoothing policy.
+void applyResolvedUiFont(ref DuiApp app) @trusted
+{
+    version (Windows)
+        applyResolvedDuiUiFont(app);
+}
+
 /// Window control and background-refresh bridge exposed by the Win32 rimless host.
 struct Win32WindowBridge
 {
@@ -109,6 +124,7 @@ version (Windows)
     private __gshared NamedFontEntry[64] gNamedFontCache;
     private __gshared size_t gNamedFontCount;
     private __gshared HFONT[2][257] gDefaultFontCache;
+    private __gshared FontSmoothingMode gFontSmoothing = FontSmoothingMode.osDefault;
     private __gshared HDC gMeasureDc;
     private __gshared HBITMAP gMeasureDib;
     private __gshared HGDIOBJ gMeasureOldBmp;
@@ -169,25 +185,35 @@ version (Windows)
         return o;
     }
 
+    /// Face used when a text run or measure call leaves the family empty.
+    /// Must match the family DUI paints, or layout widths clip the last glyph.
+    const(char)[] defaultUiFace() @trusted @nogc nothrow
+    {
+        import dui.window.font_defaults : resolveDuiDefaultFontFamily;
+        auto face = resolveDuiDefaultFontFamily();
+        return face.length ? face : "Segoe UI";
+    }
+
     private HFONT fontFor(int px, bool bold, const(char)[] family = null) @trusted @nogc nothrow
     {
         if (px < 1) px = 1;
         if (px > 512) px = 512;
+        const face = family.length ? family : defaultUiFace();
         if (!family.length && px <= 256)
         {
             auto cached = gDefaultFontCache[px][bold ? 1 : 0];
             if (cached !is null)
                 return cached;
             wchar[64] wbuf = 0;
-            const wn = utf8ToUtf16("Segoe UI", wbuf[0 .. $ - 1]);
+            const wn = utf8ToUtf16(face, wbuf[0 .. $ - 1]);
             wbuf[wn] = 0;
             auto f = CreateFontW(-px, 0, 0, 0, bold ? FW_SEMIBOLD : FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
-                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_NATURAL_QUALITY_, DEFAULT_PITCH | FF_SWISS,
+                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, duiGdiFontQuality(gFontSmoothing), DEFAULT_PITCH | FF_SWISS,
                 wbuf.ptr);
             gDefaultFontCache[px][bold ? 1 : 0] = f;
             return f;
         }
-        auto fam = family.length ? family : "Segoe UI";
+        const(char)[] fam = face;
         if (fam.length > 63) fam = fam[0 .. 63];
         foreach (i; 0 .. gNamedFontCount)
         {
@@ -199,7 +225,7 @@ version (Windows)
         const wn = utf8ToUtf16(fam, wbuf[0 .. $ - 1]);
         wbuf[wn] = 0;
         auto f = CreateFontW(-px, 0, 0, 0, bold ? FW_SEMIBOLD : FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
-            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_NATURAL_QUALITY_, DEFAULT_PITCH | FF_DONTCARE,
+            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, duiGdiFontQuality(gFontSmoothing), DEFAULT_PITCH | FF_DONTCARE,
             wbuf.ptr);
         if (gNamedFontCount < gNamedFontCache.length)
         {
@@ -403,6 +429,8 @@ version (Windows)
             clips[clipDepth++] = Clip(0, 0, cast(int) width, cast(int) height);
             auto bg = list.hasClearColor ? list.clearColor : clearColor;
             bits[0 .. cast(size_t) width * height] = pack(bg);
+            applyDuiRasterPolicy(list.renderPolicy);
+            gFontSmoothing = list.renderPolicy.fontSmoothing;
             SetBkMode(memDc, TRANSPARENT);
             SetTextAlign(memDc, TA_BASELINE | TA_LEFT | TA_NOUPDATECP);
             rrX = float.nan;
@@ -539,11 +567,12 @@ version (Windows)
                     }
                     break;
                 case DrawOp.PathFill:
-                    drawPath(cmd);
+                    flushGdi();
+                    paintRecordedPath(cmd, true);
                     break;
                 case DrawOp.PathStroke:
                     flushGdi();
-                    drawPathStrokeAA(cmd.param > 0 ? cmd.param : 1.5f, cmd.color);
+                    paintRecordedPath(cmd, false);
                     break;
                 case DrawOp.ImageBlit:
                     break;
@@ -744,6 +773,29 @@ version (Windows)
             }
         }
 
+        private void paintRecordedPath(ref DrawCmd cmd, bool fill) @trusted @nogc nothrow
+        {
+            if (pathLen < 2 || bits is null)
+                return;
+            const cl = clips[clipDepth - 1];
+            PixelSurface surf = PixelSurface(cast(ubyte*) bits, width, height, width * 4, true,
+                RasterClip(cl.x0, cl.y0, cl.x1, cl.y1));
+            RasterPath rpath;
+            rpath.begin();
+            foreach (i; 0 .. pathLen)
+            {
+                if (pathIsMove[i])
+                    rpath.moveTo(pathFltX[i], pathFltY[i]);
+                else
+                    rpath.lineTo(pathFltX[i], pathFltY[i]);
+            }
+            if (fill)
+                rpath.fill(surf, cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
+            else
+                rpath.stroke(surf, cmd.param > 0 ? cmd.param : 1.5f,
+                    cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a, cmd.roundCap);
+        }
+
         private void drawPathStrokeAA(float strokeW, ColorRgba c) @trusted @nogc nothrow
         {
             if (pathLen < 2)
@@ -782,7 +834,7 @@ version (Windows)
             const int ty = cast(int) floor(cmd.y + 0.5f);
             if (px >= Win32GdiVariableFontSmoothCutoffPx)
             {
-                const fam = cmd.fontFamily.length ? cmd.fontFamily : "Segoe UI";
+                const fam = cmd.fontFamily.length ? cmd.fontFamily : defaultUiFace();
                 int cx = 0, cy = 0, cw = 0, ch = 0;
                 if (clipDepth > 0)
                 {
@@ -1360,6 +1412,7 @@ version (Windows)
                 SetProcessDPIAware();
         }
         installGdiTextMeasure();
+        prepareDuiWin32Host(app);
 
         HINSTANCE hInst = GetModuleHandleW(null);
         auto className = toUTF16z("DevCentrPathmanDuiWindow");

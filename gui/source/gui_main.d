@@ -95,7 +95,12 @@ int main(string[] args)
     }
 
     version (Windows)
+    {
+        import dui.window.font_defaults : loadDuiDefaultFonts;
+        loadDuiDefaultFonts();
         installGdiTextMeasure();
+        // Engine defaults need a live DuiApp; applied after the model binds.
+    }
 
     PathmanGuiModel model;
     DuiApp app;
@@ -121,16 +126,24 @@ int main(string[] args)
     }
 
     app.init((ref UiBuilder ui) => model.buildRoot(ui));
+    version (Windows)
+    {
+        import dui.window.win32_startup : prepareDuiWin32Host;
+        prepareDuiWin32Host(app);
+    }
+    else
+        applyResolvedUiFont(app);
     if (screenshotLight)
     {
         model.darkMode = false;
-        app.theme.reset(ThemeMode.light);
+        app.theme.setMode(ThemeMode.light, 0f);
     }
     else
     {
         model.darkMode = true;
-        app.theme.reset(ThemeMode.dark);
+        app.theme.setMode(ThemeMode.dark, 0f);
     }
+    app.requestRebuild();
 
     if (screenshotPath.length > 0)
     {
@@ -277,7 +290,9 @@ int main(string[] args)
             // 4. Verify segmented MeterBar draws distinct track/border/fill colors in BOTH dark & light modes
             foreach (mode; [ThemeMode.dark, ThemeMode.light])
             {
-                app.theme.reset(mode);
+                app.theme.setMode(mode, 0f);
+                version (Windows)
+                    applyResolvedUiFont(app);
                 model.darkMode = (mode == ThemeMode.dark);
                 const tc = app.theme.current.colors;
                 foreach (st; [MeterStyle.segmentedRounded, MeterStyle.segmentedSquared])

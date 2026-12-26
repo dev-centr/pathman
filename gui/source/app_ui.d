@@ -270,6 +270,11 @@ struct PathmanGuiModel
         if (appRef !is null)
         {
             appRef.theme.setMode(nextDark ? ThemeMode.dark : ThemeMode.light);
+            version (Windows)
+            {
+                import pathman_gui.win32_host : applyResolvedUiFont;
+                applyResolvedUiFont(*appRef);
+            }
             appRef.requestRebuild();
         }
     }
