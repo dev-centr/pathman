@@ -18,6 +18,7 @@ All notable changes to this project will be documented in this file.
 - `--screenshot-page=<home|path|shims|conflicts|lookup|updates>` and `--screenshot-meter-value=<0..1>` flags for visual checks.
 
 ### Changed
+- The Home PATH headroom card now meters System PATH and User PATH separately against the 2,047-character per-list limit, and keeps a third joined meter against Explorer's 4,094-character cliff. A single combined bar hid that one list can be over 2,047 while the other is not.
 - The top-bar Refresh icon button now shows the label **Recheck PATH variable**.
 - The Home headroom meter colors each segment by severity hue based on position (green on the left through yellow and orange to red on the right) instead of painting every filled segment red at critical. The partial fill of the boundary segment is kept. Implemented in `pathman_gui.severity_meter` because the pinned `dui` MeterBar has no per-segment hue mode.
 - Help rows go through one column formatter (`HelpRow`, `printHelpRow` in `source/pathman/cli.d`) instead of hand-padded strings, with faint descriptions and cyan flags.

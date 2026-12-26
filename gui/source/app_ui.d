@@ -14,11 +14,36 @@ import pathman.shims;
 import pathman.utils;
 import pathman.where_patch;
 import std.algorithm : canFind, filter, remove, sort;
-import std.array : array, insertInPlace;
+import std.array : array, insertInPlace, join;
 import std.file : dirEntries, exists, isDir, SpanMode;
 import std.format : format;
 import std.process : environment;
 import std.string : strip, toLower;
+
+/// Legacy Environment Variables dialog / shell32 enumeration ceiling for one PATH value.
+enum size_t PATH_SCOPE_LIMIT = 2047;
+/// Explorer `shell32!BuildEnvironmentPath` cliff for the joined Machine+User PATH.
+enum size_t PATH_JOINED_LIMIT = 4094;
+
+float pathLimitFill(size_t length, size_t limit) pure @safe nothrow
+{
+    if (limit == 0)
+        return 0f;
+    return cast(float) length / cast(float) limit;
+}
+
+int pathLimitPercent(size_t length, size_t limit) pure @safe nothrow
+{
+    return cast(int)(pathLimitFill(length, limit) * 100f + 0.5f);
+}
+
+string pathLimitReading(size_t length, size_t limit, string limitText) @safe
+{
+    const pct = pathLimitPercent(length, limit);
+    if (length > limit)
+        return format("%d / %s chars (over, %d%%)", length, limitText, pct);
+    return format("%d / %s chars (%d%%)", length, limitText, pct);
+}
 
 struct AutoShimItem
 {
@@ -723,8 +748,8 @@ struct PathmanGuiModel
 
         auto footer = StatusBar(
             Label(statusMsg.value, LabelStyle.secondary),
-            Label(format("Machine %d + User %d chars | %d shims | %d conflicts",
-                machineLen, userLen, autoShims.length, conflicts.length), LabelStyle.tertiary)
+            Label(format("System %d/2,047 · User %d/2,047 · joined %d/4,094 | %d shims | %d conflicts",
+                machineLen, userLen, combinedLen, autoShims.length, conflicts.length), LabelStyle.tertiary)
         );
 
         return hintSurface(
@@ -780,29 +805,53 @@ struct PathmanGuiModel
         return Card(body_);
     }
 
+    private Widget buildLimitMeter(string title, size_t length, size_t limit, string limitText,
+        float preview = -1f) @trusted
+    {
+        const float fill = preview >= 0f ? preview : pathLimitFill(length, limit);
+        const string reading = preview >= 0f
+            ? format("%d%% preview", cast(int)(fill * 100f + 0.5f))
+            : pathLimitReading(length, limit, limitText);
+        return VStack(
+            WideRow(
+                Label(title, LabelStyle.headline),
+                Spacer(),
+                Label(reading, LabelStyle.secondary)
+            ),
+            SeveritySegmentedMeter(fill, severityMeterOptions(), darkMode.value)
+        ).spacing(4).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+    }
+
     private Widget buildOverviewPage() @trusted
     {
-        float pct = meterPreviewValue >= 0f ? meterPreviewValue : cast(float) combinedLen / 4094.0f;
-        int pctInt = cast(int)(pct * 100.0f + 0.5f);
         bool shimTopOk = (shimBaseIdx == 0 && shimAutoIdx == 1);
         bool psPatched = whereStatus.ps51Patched || whereStatus.pwsh7Patched;
 
         auto intro = VStack(
             Label("Welcome to Pathman", LabelStyle.title1),
-            Label("Windows combines your System and User PATH lists to locate command-line tools. When that combined list grows too long, later folders can silently stop working — Pathman tracks your headroom and keeps every tool reachable.",
+            Label("Windows keeps System PATH and User PATH as two separate lists, then joins them when a program starts. The old 2,047-character limit is counted on each list. Explorer can drop the User list when the joined length reaches 4,094.",
                 LabelStyle.secondary).wrap(true).width(Length.percent(100))
         ).spacing(4).width(Length.percent(100)).alignItems(AlignItems.Stretch);
 
-        string headroomNote;
-        if (combinedLen > 4094)
-            headroomNote = format("Your combined PATH is over the 4,094-character Windows limit (System %d + User %d chars). Use Overflow Shims or remove unused entries so commands stop getting dropped.",
-                machineLen, userLen);
-        else if (combinedLen >= 3070)
-            headroomNote = format("Getting close to the 4,094-character Windows Explorer limit (System %d + User %d chars, live process %d chars). Overflow Shims keep your tools safe.",
-                machineLen, userLen, processLen);
+        string[] notes;
+        if (machineLen > PATH_SCOPE_LIMIT)
+            notes ~= format("System PATH is %d characters, over the 2,047-character limit for that list.", machineLen);
         else
-            headroomNote = format("Plenty of breathing room below the 4,094-character Windows limit (System %d + User %d chars, live process %d chars).",
-                machineLen, userLen, processLen);
+            notes ~= format("System PATH is %d / 2,047.", machineLen);
+        if (userLen > PATH_SCOPE_LIMIT)
+            notes ~= format("User PATH is %d characters, over the 2,047-character limit for that list.", userLen);
+        else
+            notes ~= format("User PATH is %d / 2,047.", userLen);
+        if (combinedLen > PATH_JOINED_LIMIT)
+            notes ~= format("Joined PATH is %d characters, over Explorer's 4,094-character cliff. Use Overflow Shims or remove unused entries so commands stop getting dropped.",
+                combinedLen);
+        else if (combinedLen >= 3070)
+            notes ~= format("Joined PATH is %d / 4,094, getting close to Explorer's cliff (live process %d chars).",
+                combinedLen, processLen);
+        else
+            notes ~= format("Joined PATH is %d / 4,094 (live process %d chars).",
+                combinedLen, processLen);
+        string headroomNote = notes.join(" ");
 
         Widget[] statPills = [
             Badge(format("%d %s", rawEntries.length, rawEntries.length == 1 ? "folder" : "folders"), BadgeVariant.secondary),
@@ -819,12 +868,10 @@ struct PathmanGuiModel
         statPills ~= StyledButton("Manage PATH Entries", ButtonVariant.bordered, () { activePage = 1; });
 
         auto healthCard = Card(
-            WideRow(
-                Label("Windows PATH Headroom", LabelStyle.title3),
-                Spacer(),
-                Label(format("%d / 4,094 chars (%d%%)", combinedLen, pctInt), LabelStyle.headline)
-            ),
-            SeveritySegmentedMeter(pct, severityMeterOptions(), darkMode.value),
+            Label("Windows PATH Headroom", LabelStyle.title3),
+            buildLimitMeter("System PATH", machineLen, PATH_SCOPE_LIMIT, "2,047"),
+            buildLimitMeter("User PATH", userLen, PATH_SCOPE_LIMIT, "2,047"),
+            buildLimitMeter("Joined for Explorer", combinedLen, PATH_JOINED_LIMIT, "4,094", meterPreviewValue),
             Label(headroomNote, LabelStyle.secondary).wrap(true).width(Length.percent(100)),
             HStack(statPills).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center)
         );
@@ -1179,4 +1226,13 @@ struct PathmanGuiModel
         if (url.length)
             browse(url);
     }
+}
+
+unittest
+{
+    assert(pathLimitPercent(1279, PATH_SCOPE_LIMIT) == 62);
+    assert(pathLimitPercent(2606, PATH_SCOPE_LIMIT) == 127);
+    assert(pathLimitPercent(3886, PATH_JOINED_LIMIT) == 95);
+    assert(pathLimitReading(1279, PATH_SCOPE_LIMIT, "2,047") == "1279 / 2,047 chars (62%)");
+    assert(pathLimitReading(2606, PATH_SCOPE_LIMIT, "2,047") == "2606 / 2,047 chars (over, 127%)");
 }
