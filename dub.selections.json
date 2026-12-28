@@ -9,7 +9,7 @@
 		"dui": {"version":"3bfc0a9428da70c56ee293886be5c1941ac4f7dd","repository":"git+https://github.com/dlang-supplemental/dui.git"},
 		"dxml": "0.4.5",
 		"kdl": "0.2.1",
-		"prohelp": "0.8.0",
+		"prohelp": "0.9.0",
 		"protorpc": "0.1.1",
 		"sdlang-d": "0.10.6",
 		"sdlite": "1.3.4",
