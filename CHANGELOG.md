@@ -22,7 +22,8 @@ All notable changes to this project will be documented in this file.
 ### Changed
 - The Home PATH headroom card now meters System PATH and User PATH separately against the 2,047-character per-list limit, and keeps a third joined meter against Explorer's 4,094-character cliff. A single combined bar hid that one list can be over 2,047 while the other is not.
 - The top-bar Refresh icon button now shows the label **Recheck PATH variable**.
-- The Home headroom meter colors each segment by severity hue based on position (green on the left through yellow and orange to red on the right) instead of painting every filled segment red at critical. The partial fill of the boundary segment is kept. Implemented in `pathman_gui.severity_meter` because the pinned `dui` MeterBar has no per-segment hue mode.
+- The Home headroom meter now uses DUI `v0.8.1`'s composable design-system `MeterStyle` (`ThemeTokens.meter` with `segmentSeverityHue = true`) via `ThemeController.setMeterStyle`, replacing the temporary local `pathman_gui.severity_meter` workaround.
+- The Home headroom meter colors each segment by severity hue based on position (green on the left through yellow and orange to red on the right) instead of painting every filled segment red at critical. The partial fill of the boundary segment is kept.
 - Help rows go through one column formatter (`HelpRow`, `printHelpRow` in `source/pathman/cli.d`) instead of hand-padded strings, with faint descriptions and cyan flags.
 - Dropped trailing bare `help` and `?` help triggers (keeping leading `help` and `--help` / `-h`), removed `?` from the help footer, and updated the `pathman`-only tip to note every `path` command works under `pathman`.
 - `where-patch` is renamed `where-patcher`, and its `install` / `uninstall` subcommands are renamed `patch` / `unpatch` (legacy names still work with a stderr warning).

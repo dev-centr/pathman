@@ -10,7 +10,7 @@ import pathman_gui.win32_host;
 import std.algorithm : canFind, startsWith;
 import std.stdio : stderr, writeln;
 import std.conv : to;
-import pathman_gui.severity_meter : severitySegmentColor;
+import dui.display.meter : meterSeverityColor;
 
 private string navLabelFor(ref PathmanGuiModel model, size_t idx) @trusted
 {
@@ -23,17 +23,6 @@ private string navLabelFor(ref PathmanGuiModel model, size_t idx) @trusted
         case 3: return format("Conflicts (%d)", model.conflicts.length);
         case 4: return "Command Lookup";
         default: return "Updates & Diagnostics";
-    }
-}
-
-private MeterStyle parseMeterStyle(string s) @safe pure nothrow
-{
-    switch (s)
-    {
-        case "squared":            return MeterStyle.segmentedSquared;
-        case "continuous":         return MeterStyle.continuous;
-        case "continuous-squared": return MeterStyle.continuousSquared;
-        default:                   return MeterStyle.segmentedRounded;
     }
 }
 
@@ -107,7 +96,7 @@ int main(string[] args)
     model.bind(app);
     model.refreshAll();
     if (screenshotMeter.length > 0)
-        model.headroomMeterStyle = parseMeterStyle(screenshotMeter);
+        model.previewSquaredMeter = (screenshotMeter == "squared" || screenshotMeter == "continuous-squared");
     if (screenshotUpdate.length > 0)
         model.simulatedUpdateVersion = screenshotUpdate;
     if (screenshotMeterValue.length > 0)
@@ -137,12 +126,15 @@ int main(string[] args)
     {
         model.darkMode = false;
         app.theme.setMode(ThemeMode.light, 0f);
+        app.theme.tick(1000f);
     }
     else
     {
         model.darkMode = true;
         app.theme.setMode(ThemeMode.dark, 0f);
+        app.theme.tick(1000f);
     }
+    model.applyDesignSystemMeterStyle(model.previewSquaredMeter);
     app.requestRebuild();
 
     if (screenshotPath.length > 0)
@@ -209,7 +201,7 @@ int main(string[] args)
 
             model.activePage = 0;
             model.simulatedUpdateVersion = "";
-            model.headroomMeterStyle = MeterStyle.segmentedRounded;
+            model.applyDesignSystemMeterStyle(false);
             app.frame(16f);
             enforce(gdi.bits !is null && gdi.width == 1120 && gdi.height == 740,
                 "Expected initialized 1120x740 GDI framebuffer");
@@ -287,7 +279,7 @@ int main(string[] args)
             enforce(!hasTooltipNode("Update available: v9.9.9 — click to view"),
                 "Expected no update icon when up-to-date");
 
-            // 4. Verify segmented MeterBar draws distinct track/border/fill colors in BOTH dark & light modes
+            // 4. Verify design-system MeterStyle draws distinct track/border/severity-hue fill colors in BOTH dark & light modes
             foreach (mode; [ThemeMode.dark, ThemeMode.light])
             {
                 app.theme.setMode(mode, 0f);
@@ -295,17 +287,18 @@ int main(string[] args)
                     applyResolvedUiFont(app);
                 model.darkMode = (mode == ThemeMode.dark);
                 const tc = app.theme.current.colors;
-                foreach (st; [MeterStyle.segmentedRounded, MeterStyle.segmentedSquared])
+                foreach (sq; [false, true])
                 {
-                    model.headroomMeterStyle = st;
+                    model.applyDesignSystemMeterStyle(sq);
                     app.frame(16f);
                     bool sawTrack, sawBorder, sawFill;
+                    const expectedLeft = meterSeverityColor(0.5f / 24.0f, tc);
                     foreach (ref cmd; app.dew.list.cmds)
                     {
                         if (cmd.op == DrawOp.FillRoundedRect || cmd.op == DrawOp.FillRect)
                         {
                             if (cmd.color == tc.meterTrackBackground) sawTrack = true;
-                            if (cmd.color == severitySegmentColor(0, 24, mode == ThemeMode.dark)) sawFill = true;
+                            if (cmd.color == expectedLeft) sawFill = true;
                         }
                         else if (cmd.op == DrawOp.StrokeRect)
                         {
@@ -313,14 +306,14 @@ int main(string[] args)
                         }
                     }
                     enforce(sawTrack && sawBorder && sawFill,
-                        "Expected high-contrast meter track, border, and fill in DisplayList");
+                        "Expected high-contrast meter track, border, and severity-hue fill in DisplayList");
                 }
             }
 
             // Reset dark mode & test simulated update icon + tooltip
             app.theme.reset(ThemeMode.dark);
             model.darkMode = true;
-            model.headroomMeterStyle = MeterStyle.segmentedRounded;
+            model.applyDesignSystemMeterStyle(false);
             model.simulatedUpdateVersion = "9.9.9";
             app.requestRebuild();
             app.frame(16f);

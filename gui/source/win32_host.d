@@ -575,6 +575,7 @@ version (Windows)
                     paintRecordedPath(cmd, false);
                     break;
                 case DrawOp.ImageBlit:
+                case DrawOp.GlassRegion:
                     break;
                 }
             }

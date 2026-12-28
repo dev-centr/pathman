@@ -8,7 +8,6 @@ import dui.display.meter : MeterBar;
 import dui.updates_diagnostics;
 import pathman.registry;
 import pathman_gui.icons;
-import pathman_gui.severity_meter;
 import pathman_gui.helper_bridge;
 import pathman.shims;
 import pathman.utils;
@@ -94,7 +93,7 @@ struct PathmanGuiModel
 
     // Rimless chrome & meter presentation
     WindowControlActions windowControls;
-    MeterStyle headroomMeterStyle = MeterStyle.segmentedRounded;
+    bool previewSquaredMeter;
     /// Headless/screenshot override of the meter fill (0..1); < 0 uses the live PATH length.
     float meterPreviewValue = -1f;
     string simulatedUpdateVersion;
@@ -766,14 +765,23 @@ struct PathmanGuiModel
         );
     }
 
-    private SeverityMeterOptions severityMeterOptions() const @safe
+    static MeterStyle pathmanMeterStyle(bool squared = false) pure @safe @nogc nothrow
     {
-        SeverityMeterOptions o;
-        o.height = 18f;
-        o.segments = 24;
-        o.squared = headroomMeterStyle == MeterStyle.segmentedSquared
-            || headroomMeterStyle == MeterStyle.continuousSquared;
-        return o;
+        MeterStyle s;
+        s.kind = MeterTrackKind.segmented;
+        s.corners = squared ? MeterCornerStyle.squared : MeterCornerStyle.rounded;
+        s.height = 18f;
+        s.segments = 24;
+        s.segmentGap = 3.5f;
+        s.segmentSeverityHue = true;
+        return s;
+    }
+
+    void applyDesignSystemMeterStyle(bool squared = false) @trusted
+    {
+        previewSquaredMeter = squared;
+        if (appRef !is null)
+            appRef.theme.setMeterStyle(pathmanMeterStyle(squared));
     }
 
     private Widget buildHelperCard() @trusted
@@ -823,7 +831,7 @@ struct PathmanGuiModel
                 Spacer(),
                 Label(reading, LabelStyle.secondary)
             ),
-            SeveritySegmentedMeter(fill, severityMeterOptions(), darkMode.value)
+            MeterBar(fill, MeterTone.autoThreshold)
         ).spacing(4).width(Length.percent(100)).alignItems(AlignItems.Stretch);
     }
 
