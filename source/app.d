@@ -1,7 +1,7 @@
 import pathman.cli;
 import pathman.health;
 import pathman.shims : renderShellHook;
-import pathman.term : initTerm, stderr, writeln;
+import pathman.term : initTerm, setStdoutSurfaceEnabled, stderr, writeln;
 import pathman.utils : PATHMAN_VERSION;
 import pathman.where_patch : showWhereNoticeDialog;
 import std.algorithm : canFind, endsWith;
@@ -27,6 +27,7 @@ int main(string[] args)
 
     if (args.length < 2)
     {
+        setStdoutSurfaceEnabled(true);
         if (invokedAsPathman)
             showWelcomeScreen();
         else
@@ -36,6 +37,7 @@ int main(string[] args)
 
     if (args[1] == "help")
     {
+        setStdoutSurfaceEnabled(true);
         string sub = (args.length > 2) ? args[2] : "";
         showHelp(sub, invokedAsPathman);
         return 0;
@@ -43,6 +45,7 @@ int main(string[] args)
 
     if (args.canFind!(a => a == "--help" || a == "-h"))
     {
+        setStdoutSurfaceEnabled(true);
         string sub = (args[1] != "--help" && args[1] != "-h") ? args[1] : "";
         showHelp(sub, invokedAsPathman);
         return 0;
@@ -50,6 +53,8 @@ int main(string[] args)
 
     string command = args[1];
     bool machineOutput = args.canFind("--json") || args.canFind("-json") || args.canFind("--resolve") || args.canFind("-r");
+    string cmdLow = command.toLower();
+    setStdoutSurfaceEnabled(!machineOutput && cmdLow != "shell-hook" && cmdLow != "--version" && cmdLow != "-v" && cmdLow != "version");
 
     try
     {

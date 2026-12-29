@@ -5,6 +5,7 @@ command "explorer-path-fix" {
     homepage "https://github.com/dev-centr/pathman"
     docs "https://docs.devcentr.org/general-knowledge/reference/windows-path-truncation/"
     issues "https://github.com/dev-centr/pathman/issues"
+    background "#14120B"
     topic "start" {
         summary "Common commands to run first"
         inline #true
