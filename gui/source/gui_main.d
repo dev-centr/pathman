@@ -382,18 +382,96 @@ int main(string[] args)
                 writeln("Sidebar click navigation PASSED (", order.length, " clicks landed on the clicked page).");
             }
 
-            // 6. Render all 6 pages + audit Home
-            foreach (page; 1 .. 6)
+            // 6. Render all 6 pages + verify full-bleed ScrollView & always-reserved scrollbar gutter
+            foreach (page; 0 .. 6)
             {
                 model.activePage = page;
                 app.frame(16f);
                 enforce(gdi.bits !is null && gdi.width == 1120 && gdi.height == 740,
                     "Expected initialized 1120x740 GDI framebuffer on page switch");
+
+                NodeId svId;
+                foreach (i, ref n; app.dew.ui.store.nodes)
+                {
+                    if (n.kind == NodeKind.ScrollView && n.w > 100f && n.h > 40f)
+                    {
+                        svId = NodeId(cast(uint) i);
+                        break;
+                    }
+                }
+                enforce(svId.valid, "Expected active ScrollView on page " ~ page.to!string);
+                const sv = app.dew.ui.store[svId];
+                enforce(fabs((sv.x + sv.w) - 1120.0f) <= 1.0f,
+                    "Expected ScrollView right edge flush with window (1120) on page " ~ page.to!string
+                    ~ ", got " ~ (sv.x + sv.w).to!string);
+
+                const outerId = sv.firstChild;
+                enforce(outerId.valid, "Expected outer wrapper inside ScrollView on page " ~ page.to!string);
+                const innerId = app.dew.ui.store[outerId].firstChild;
+                enforce(innerId.valid, "Expected inner padded wrapper inside ScrollView on page " ~ page.to!string);
+                const inner = app.dew.ui.store[innerId];
+                enforce(inner.x >= sv.x + PAGE_PAD_LEFT - 0.5f,
+                    "Expected left content inset on page " ~ page.to!string
+                    ~ ", got inner.x=" ~ inner.x.to!string ~ " vs sv.x=" ~ sv.x.to!string);
+                enforce(inner.x + inner.w <= 1120.0f - PAGE_PAD_RIGHT_GUTTER + 0.5f,
+                    "Expected right content reserved inside scrollbar gutter (<= "
+                    ~ (1120.0f - PAGE_PAD_RIGHT_GUTTER).to!string ~ ") on page " ~ page.to!string
+                    ~ ", got " ~ (inner.x + inner.w).to!string);
+
+                for (NodeId chId = inner.firstChild; chId.valid; chId = app.dew.ui.store[chId].nextSibling)
+                {
+                    const ch = app.dew.ui.store[chId];
+                    enforce(ch.x + ch.w <= 1120.0f - PAGE_PAD_RIGHT_GUTTER + 1.0f,
+                        "Expected child right edge clear of scrollbar gutter on page " ~ page.to!string
+                        ~ ", got " ~ (ch.x + ch.w).to!string);
+                }
+
+                // Every laid-out interactive control in the main pane must paint clear of the reserved right scrollbar gutter
+                import std.math : isFinite;
+                foreach (i, ref n; app.dew.ui.store.nodes)
+                {
+                    if (n.kind != NodeKind.Button && n.kind != NodeKind.TextField && n.kind != NodeKind.CheckBox)
+                        continue;
+                    if (!isFinite(n.x) || !isFinite(n.y) || !isFinite(n.w) || !isFinite(n.h))
+                        continue;
+                    if (n.w <= 0f || n.h <= 0f || n.x < 216f || n.y < 44f || n.y >= 710f)
+                        continue;
+                    float effRight = n.x + n.w;
+                    for (NodeId pid = n.parent; pid.valid; pid = app.dew.ui.store[pid].parent)
+                    {
+                        const pn = app.dew.ui.store[pid];
+                        if ((pn.clipContent || pn.overflow == Overflow.clip || pn.overflow == Overflow.hidden)
+                            && isFinite(pn.x) && isFinite(pn.w) && pn.w > 0f && pn.x + pn.w < effRight)
+                            effRight = pn.x + pn.w;
+                    }
+                    enforce(effRight <= 1120.0f - PAGE_PAD_RIGHT_GUTTER + 1.0f,
+                        "Expected main-pane control clear of scrollbar gutter (<= "
+                        ~ (1120.0f - PAGE_PAD_RIGHT_GUTTER).to!string ~ ") on page " ~ page.to!string
+                        ~ ", got kind=" ~ n.kind.to!string ~ " right=" ~ effRight.to!string);
+                }
+
+                // On Home (page 0), verify thumb drag inside right-edge gutter scrolls without reflowing inner width
+                if (page == 0 && maxScrollYFor(app.dew.ui.store, svId) > 1.0f)
+                {
+                    const float innerWBefore = inner.w;
+                    const float dragX = 1120.0f - app.scrollbars.edgeInset - 3.0f;
+                    const float startY = sv.y + 30.0f;
+                    app.pointer(mouseMove(dragX, startY));
+                    app.frame(16f);
+                    app.pointer(mouseDown(dragX, startY));
+                    app.pointer(mouseMove(dragX, startY + 120.0f, true));
+                    app.pointer(mouseUp(dragX, startY + 120.0f));
+                    app.frame(16f);
+                    enforce(app.dew.ui.store[svId].scrollY > 0.0f,
+                        "Expected Home scrollbar drag at x=" ~ dragX.to!string ~ " to scroll content");
+                    enforce(fabs(app.dew.ui.store[innerId].w - innerWBefore) <= 0.5f,
+                        "Expected zero horizontal reflow of Home content while scrolling");
+                }
             }
             model.activePage = 0;
             app.frame(16f);
             auto issues = auditLayout(app.dew.ui.store, app.dew.root, app.dew.list);
-            writeln("pathman-gui headless smoke test PASSED (rimless topbar + sidebar version/update + segmented meters + 6 pages, activeRows=", activeRows, ", widthBuckets=", widthBuckets.length, ", auditIssues=", issues.length, ").");
+            writeln("pathman-gui headless smoke test PASSED (rimless topbar + sidebar version/update + segmented meters + scrollbar gutter + 6 pages, activeRows=", activeRows, ", widthBuckets=", widthBuckets.length, ", auditIssues=", issues.length, ").");
             foreach (iss; issues)
                 writeln("  audit: ", iss.kind, " - ", iss.detail);
             return 0;

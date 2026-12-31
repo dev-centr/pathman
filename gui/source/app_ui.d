@@ -23,6 +23,14 @@ import std.string : strip, toLower;
 enum size_t PATH_SCOPE_LIMIT = 2047;
 /// Explorer `shell32!BuildEnvironmentPath` cliff for the joined Machine+User PATH.
 enum size_t PATH_JOINED_LIMIT = 4094;
+/// Standard horizontal left inset for main-pane content.
+enum float PAGE_PAD_LEFT = 16.0f;
+/// Always-reserved trailing scrollbar gutter on the right edge of the main pane:
+/// 6px rimless resize-border clearance + 10px expanded scrollbar lane + 8px gap.
+/// Reserved permanently so scrollbars never overlap content and never reflow layout.
+enum float PAGE_PAD_RIGHT_GUTTER = 24.0f;
+/// Standard vertical breathing margin at the top/bottom of page content.
+enum float PAGE_PAD_Y = 12.0f;
 
 float pathLimitFill(size_t length, size_t limit) pure @safe nothrow
 {
@@ -747,7 +755,7 @@ struct PathmanGuiModel
 
         auto bodySplit = SplitView(
             sidebar,
-            Container(activeContent).paddingXY(16, 12).width(Length.percent(100)).height(Length.percent(100))
+            Container(activeContent).padding(0).width(Length.percent(100)).height(Length.percent(100))
         );
 
         auto footer = StatusBar(
@@ -833,6 +841,39 @@ struct PathmanGuiModel
             ),
             MeterBar(fill, MeterTone.autoThreshold)
         ).spacing(4).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+    }
+
+    private Widget paddedHeaderBlock(Widget[] kids...) @trusted
+    {
+        return VStack(kids)
+            .spacing(10)
+            .alignItems(AlignItems.Stretch)
+            .marginLeft(PAGE_PAD_LEFT)
+            .marginRight(PAGE_PAD_RIGHT_GUTTER)
+            .marginTop(PAGE_PAD_Y);
+    }
+
+    private Widget paddedScrollArea(ref State!float scrollY, Length heightLen,
+        float contentSpacing, float padTop, float padBottom, Widget[] kids...) @trusted
+    {
+        auto inner = VStack(kids)
+            .spacing(contentSpacing)
+            .alignItems(AlignItems.Stretch)
+            .marginLeft(PAGE_PAD_LEFT)
+            .marginRight(PAGE_PAD_RIGHT_GUTTER)
+            .marginTop(padTop)
+            .marginBottom(padBottom)
+            .clipContent(true);
+        auto outer = VStack(inner)
+            .width(Length.percent(100))
+            .alignItems(AlignItems.Stretch);
+        auto sv = ScrollView(outer)
+            .width(Length.percent(100))
+            .height(heightLen)
+            .scrollOffset(0, scrollY.value)
+            .padding(0)
+            .alignItems(AlignItems.Stretch);
+        return hintSurface(sv, SurfaceRole.none);
     }
 
     private Widget buildOverviewPage() @trusted
@@ -957,7 +998,12 @@ struct PathmanGuiModel
 
         auto sectionTitle = Label("How Pathman Keeps Your Tools Working", LabelStyle.title3);
 
-        return ScrollPanel(homeScrollY, 580,
+        return paddedScrollArea(
+            homeScrollY,
+            Length.percent(100),
+            10,
+            PAGE_PAD_Y,
+            PAGE_PAD_Y,
             intro,
             healthCard,
             buildHelperCard(),
@@ -965,7 +1011,7 @@ struct PathmanGuiModel
             shimsCard,
             whereCard,
             lookupCallout
-        ).spacing(10).padding(0).width(Length.percent(100)).height(Length.percent(100));
+        );
     }
 
     private Widget buildPathEntriesPage() @trusted
@@ -986,14 +1032,14 @@ struct PathmanGuiModel
         }
 
         auto addBar = HStack(
-            boundTextField(addDirText, `Add directory to PATH (e.g. C:\Tools\bin)...`).flexGrow(1),
+            boundTextField(addDirText, `Add directory to PATH (e.g. C:\Tools\bin)...`).width(Length.auto_()).flexGrow(1),
             SwitchControl(addAsSystem, "System"),
             IconLabelButton(iconAdd(), "Add", () { actionAddPathEntry(); }, ButtonVariant.accent)
         ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center);
 
         auto filterBar = HStack(
             SegmentedControl(filters, pathFilterTab),
-            boundTextField(pathSearch, "Filter entries...").flexGrow(1)
+            boundTextField(pathSearch, "Filter entries...").width(Length.auto_()).flexGrow(1)
         ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center);
 
         bool hasSel = selectedPathRow.value < visible.length;
@@ -1007,15 +1053,17 @@ struct PathmanGuiModel
         ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center);
 
         Widget listContent = rows.length > 0
-            ? ListView(rows, selectedPathRow, 26)
+            ? ListView(rows, selectedPathRow, 26).clipContent(true)
             : Label("No PATH entries match the current filter.", LabelStyle.secondary);
 
         return VStack(
-            Label("Registry PATH Entries", LabelStyle.title2),
-            addBar,
-            filterBar,
-            actionBar,
-            ScrollPanel(pathScrollY, 440, listContent).flexGrow(1)
+            paddedHeaderBlock(
+                Label("Registry PATH Entries", LabelStyle.title2),
+                addBar,
+                filterBar,
+                actionBar
+            ),
+            paddedScrollArea(pathScrollY, Length.px(120), 6, 0, PAGE_PAD_Y, listContent).flexGrow(1)
         ).spacing(10).width(Length.percent(100)).height(Length.percent(100)).alignItems(AlignItems.Stretch);
     }
 
@@ -1044,7 +1092,7 @@ struct PathmanGuiModel
             CardHeader("Extended Directories (Zero Registry PATH Cost)",
                 "Directories registered here are auto-shimmed into <shim-dir>\\auto without adding them to Registry PATH."),
             HStack(
-                boundTextField(extDirInput, `Add extended bin folder (e.g. D:\PortableTools\bin)...`).flexGrow(1),
+                boundTextField(extDirInput, `Add extended bin folder (e.g. D:\PortableTools\bin)...`).width(Length.auto_()).flexGrow(1),
                 IconLabelButton(iconExtendedDir(), "Add Extended Dir", () { actionAddExtendedDir(); }, ButtonVariant.accent),
                 IconLabelButton(iconRemove(), "Remove Selected", () { actionRemoveSelectedExtended(); }, ButtonVariant.destructive, selectedExtIdx.value >= extendedDirs.length)
             ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center),
@@ -1061,21 +1109,23 @@ struct PathmanGuiModel
                 continue;
             shimRows ~= HStack(
                 Label(s.command, LabelStyle.headline).width(170),
-                Label("-> " ~ s.realTarget, LabelStyle.secondary).flexGrow(1)
+                Label("-> " ~ s.realTarget, LabelStyle.secondary).width(Length.auto_()).flexGrow(1).clipContent(true)
             ).spacing(6).width(Length.percent(100));
         }
         if (shimRows.length == 0)
             shimRows ~= Label("No auto-shims match your filter.", LabelStyle.secondary);
 
         return VStack(
-            controls,
-            extCard,
-            HStack(
-                Label(format("Active Auto-Shims (%d)", autoShims.length), LabelStyle.title3),
-                Spacer(),
-                boundTextField(shimSearch, "Filter auto-shims...").width(260)
-            ).width(Length.percent(100)).alignItems(AlignItems.Center),
-            ScrollPanel(shimScrollY, 240, shimRows).flexGrow(1)
+            paddedHeaderBlock(
+                controls,
+                extCard,
+                HStack(
+                    Label(format("Active Auto-Shims (%d)", autoShims.length), LabelStyle.title3),
+                    Spacer(),
+                    boundTextField(shimSearch, "Filter auto-shims...").width(260)
+                ).width(Length.percent(100)).alignItems(AlignItems.Center)
+            ),
+            paddedScrollArea(shimScrollY, Length.px(120), 6, 0, PAGE_PAD_Y, shimRows).flexGrow(1)
         ).spacing(10).width(Length.percent(100)).height(Length.percent(100)).alignItems(AlignItems.Stretch);
     }
 
@@ -1099,18 +1149,18 @@ struct PathmanGuiModel
         ).spacing(10).width(Length.percent(100)).alignItems(AlignItems.Center);
 
         Widget listContent = conflictRows.length > 0
-            ? ListView(conflictRows, selectedConflictIdx, 28)
+            ? ListView(conflictRows, selectedConflictIdx, 28).clipContent(true)
             : Alert("Zero Duplicate Conflicts", "Every discovered overflow binary resolved cleanly without shadowing higher-priority commands.", AlertVariant.success);
 
         return VStack(
-            header,
-            ScrollPanel(conflictScrollY, 480, listContent).flexGrow(1)
+            paddedHeaderBlock(header),
+            paddedScrollArea(conflictScrollY, Length.px(120), 6, 0, PAGE_PAD_Y, listContent).flexGrow(1)
         ).spacing(10).width(Length.percent(100)).height(Length.percent(100)).alignItems(AlignItems.Stretch);
     }
 
     private Widget buildLookupPage() @trusted
     {
-        auto queryField = boundTextField(lookupQuery, "Enter command name (e.g. tofu, git, rg, pathman)...").flexGrow(1)
+        auto queryField = boundTextField(lookupQuery, "Enter command name (e.g. tofu, git, rg, pathman)...").width(Length.auto_()).flexGrow(1)
             .onKey((KeyEvent ev) {
                 if (ev.phase == KeyPhase.Down && ev.key == "Enter")
                     actionRunLookup();
@@ -1151,12 +1201,14 @@ struct PathmanGuiModel
         }
 
         return VStack(
-            Label("Shim-Aware Command Lookup (path which)", LabelStyle.title2),
-            HStack(
-                queryField,
-                IconLabelButton(iconLookup(), "Lookup", () { actionRunLookup(); }, ButtonVariant.accent)
-            ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center),
-            ScrollPanel(lookupScrollY, 480, resultWidgets).flexGrow(1)
+            paddedHeaderBlock(
+                Label("Shim-Aware Command Lookup (path which)", LabelStyle.title2),
+                HStack(
+                    queryField,
+                    IconLabelButton(iconLookup(), "Lookup", () { actionRunLookup(); }, ButtonVariant.accent)
+                ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center)
+            ),
+            paddedScrollArea(lookupScrollY, Length.px(120), 10, 0, PAGE_PAD_Y, resultWidgets).flexGrow(1)
         ).spacing(10).width(Length.percent(100)).height(Length.percent(100)).alignItems(AlignItems.Stretch);
     }
 
@@ -1228,9 +1280,7 @@ struct PathmanGuiModel
         };
 
         auto section = UpdatesDiagnosticsSection(m, acts, autoCheckUpdates, verboseLogs);
-        return ScrollPanel(diagScrollY, 540, section)
-            .width(Length.percent(100))
-            .height(Length.percent(100));
+        return paddedScrollArea(diagScrollY, Length.percent(100), 10, PAGE_PAD_Y, PAGE_PAD_Y, section);
     }
 
     private static void openUrlExternal(string url) @trusted
