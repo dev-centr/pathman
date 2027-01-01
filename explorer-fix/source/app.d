@@ -13,11 +13,27 @@ import pathfix.compat : compatToJson = toJson;
 import pathfix.health : statusToJson = toJson;
 import pathfix.verify : verifyToJson = toJson;
 import std.conv : to;
+import dui.cli_launch : CliLaunchSpec;
+import dui.window.cli_launch_window : runCliWithLaunchWindow;
+import tgc.gcobj;
 
 private immutable string embeddedHelpKdl = import("help.kdl");
 
 int main(string[] args)
-{
+    {
+    CliLaunchSpec spec;
+    spec.toolName = "Explorer PATH fix";
+    bool watching = args.length >= 2 && (args[1] == "watch" || args[1] == "watch-shells");
+    if (watching)
+    {
+        import dui.window.cli_launch_window : runServiceWithLaunchWindow;
+        return runServiceWithLaunchWindow(spec, () => runExplorerFixCli(args));
+    }
+    return runCliWithLaunchWindow(spec, () => runExplorerFixCli(args));
+    }
+
+int runExplorerFixCli(string[] args)
+    {
     auto helpCfg = InterceptConfig.fromContent(embeddedHelpKdl, "help.kdl");
     auto helpResult = interceptHelp(args, helpCfg);
     if (helpResult.consumed)

@@ -9,8 +9,22 @@ import std.conv : to;
 import std.path : baseName;
 
 import std.string : toLower;
+import dui.cli_launch : CliLaunchSpec;
+import dui.window.cli_launch_window : runCliWithLaunchWindow;
+import tgc.gcobj;
 
 int main(string[] args)
+{
+    // The where.exe helper already opens its own dialog.
+    if (args.length >= 2 && args[1] == "--show-where-notice")
+        return runPathmanCli(args);
+    CliLaunchSpec spec;
+    spec.toolName = "Pathman";
+    spec.designatedGuiTitle = "Pathman - Windows PATH & Shim Manager";
+    return runCliWithLaunchWindow(spec, () => runPathmanCli(args));
+}
+
+int runPathmanCli(string[] args)
 {
     initTerm();
 

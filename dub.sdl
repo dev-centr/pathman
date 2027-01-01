@@ -3,6 +3,9 @@ description "Windows PATH management CLI, GUI, live health diagnostics, and stan
 authors "DevCentr"
 license "MIT"
 dependency "kdl" version="~>0.2.0"
+dependency "dui" repository="git+https://github.com/dlang-supplemental/dui.git" version="3a370b96fc0f7df60845996867a970c4ac76bb1a"
+dependency "tgc" version="~>0.2.1"
+versions "Tgc_default"
 
 targetType "executable"
 targetName "pathman"
@@ -34,6 +37,9 @@ configuration "pathman" {
     targetType "executable"
     targetName "pathman"
     mainSourceFile "source/app.d"
+    dependency "dui" repository="git+https://github.com/dlang-supplemental/dui.git" version="3a370b96fc0f7df60845996867a970c4ac76bb1a"
+    dependency "tgc" version="~>0.2.1"
+    versions "Tgc_default"
 }
 
 configuration "library" {
@@ -45,6 +51,9 @@ configuration "path" {
     targetType "executable"
     targetName "path"
     mainSourceFile "source/app.d"
+    dependency "dui" repository="git+https://github.com/dlang-supplemental/dui.git" version="3a370b96fc0f7df60845996867a970c4ac76bb1a"
+    dependency "tgc" version="~>0.2.1"
+    versions "Tgc_default"
 }
 
 configuration "osh-shim" {
