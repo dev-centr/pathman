@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - Starting `pathman` or `explorer-path-fix` from a file manager shows a notice window with the command output. The notice names the window `Pathman - Windows PATH & Shim Manager` and does not open it.
+- The notice stays open after the command exits, with the captured output still readable.
 - `pathman-gui` now depends on `dew ~>0.1.31` and DUI commit `86bd93c794a6b9eb359ee7a3020b4786571077b2`.
 
 ### Fixed

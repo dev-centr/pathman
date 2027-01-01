@@ -6,7 +6,7 @@
 		"bindbc-wgpu": "0.27.0",
 		"dew": "0.1.31",
 		"dqt": "6.4.2",
-		"dui": {"version":"3a370b96fc0f7df60845996867a970c4ac76bb1a","repository":"git+https://github.com/dlang-supplemental/dui.git"},
+		"dui": {"version":"93547b946da65841980ea9ba8200b0ee045aa032","repository":"git+https://github.com/dlang-supplemental/dui.git"},
 		"dxml": "0.4.5",
 		"kdl": "0.2.1",
 		"prohelp": "0.9.0",
