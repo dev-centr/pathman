@@ -10,7 +10,7 @@ targetPath "bin"
 sourcePaths "source"
 
 dependency "prohelp" version="~>0.9.0"
-dependency "dui" repository="git+https://github.com/dlang-supplemental/dui.git" version="93547b946da65841980ea9ba8200b0ee045aa032"
+dependency "dui" repository="git+https://github.com/dlang-supplemental/dui.git" version="85d22e355e6cb573d0178d89941fbc1efe15c79e"
 dependency "tgc" version="~>0.2.1"
 versions "Tgc_default"
 
