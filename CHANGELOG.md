@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- `pathman-gui` now depends on `dew ~>0.1.31` and DUI commit `86bd93c794a6b9eb359ee7a3020b4786571077b2`.
+
 ### Fixed
 - `pathman-gui` starts through DUI's shared Win32 host setup and paints icon paths with `dew.raster`, so helper shields use the same stroke width, font, and smoothing policy as DUI Demo.
 - `pathman-gui` now measures and paints labels with the same installed UI font. DUI asked GDI for Google Sans while layout measured Segoe UI, so a missing Google Sans face made GDI substitute a wider font and clip the last glyph (`PATH` rendered as `PATI`).
