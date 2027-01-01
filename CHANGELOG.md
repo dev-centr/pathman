@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 - Accent and destructive buttons use the quieter tinted DUI action style, so dark mode no longer inverts them to a high-contrast block.
 - `pathman-gui` now depends on DUI commit `f27861ceea44836e4c2754a7b7c6c1a09f53482c`.
 - Starting `pathman` or `explorer-path-fix` from a file manager shows a notice window with the command output. The notice names the window `Pathman - Windows PATH & Shim Manager` and does not open it.
+- Starting a `pathman-gui` command such as `--version` or `--help` from a file manager shows that same notice. Opening the Pathman window itself still opens the window.
 - The notice stays open after the command exits, with the captured output still readable.
 - `pathman-gui` now depends on `dew ~>0.1.31` and DUI commit `f27861ceea44836e4c2754a7b7c6c1a09f53482c`.
 

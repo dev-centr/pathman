@@ -11,6 +11,8 @@ import std.algorithm : canFind, startsWith;
 import std.stdio : stderr, writeln;
 import std.conv : to;
 import dui.display.meter : meterSeverityColor;
+import dui.cli_launch : CliLaunchSpec;
+import dui.window.cli_launch_window : cliLaunchNoticeFlag, runCliWithLaunchWindow;
 
 private string navLabelFor(ref PathmanGuiModel model, size_t idx) @trusted
 {
@@ -40,6 +42,29 @@ private size_t parsePage(string s) @safe pure nothrow
 }
 
 int main(string[] args)
+{
+    CliLaunchSpec spec;
+    spec.toolName = "Pathman";
+    spec.designatedGuiTitle = "Pathman - Windows PATH & Shim Manager";
+    if (args.length > 1 && args[1] == cliLaunchNoticeFlag)
+        return runCliWithLaunchWindow(spec, () => 0);
+    if (args.canFind("--headless-test") || args.canFind("--version") || args.canFind("-v")
+        || args.canFind("--help") || args.canFind("-h")
+        || args.canFind("--screenshot-light")
+        || anyScreenshot(args))
+        return runCliWithLaunchWindow(spec, () => runPathmanGui(args));
+    return runPathmanGui(args);
+}
+
+private bool anyScreenshot(string[] args)
+{
+    foreach (a; args)
+        if (a.startsWith("--screenshot"))
+            return true;
+    return false;
+}
+
+int runPathmanGui(string[] args)
 {
     bool isHeadless = args.canFind("--headless-test");
     bool isVersion = args.canFind("--version") || args.canFind("-v");
