@@ -412,21 +412,11 @@ struct PathmanGuiModel
 
     private Widget navRow(size_t idx, const(char)[] label) @trusted
     {
-        const isSelected = activePage.value == idx;
-        Widget[] kids = [
-            VectorIcon(navIcon(idx), 16),
-            Label(label, isSelected ? LabelStyle.headline : LabelStyle.secondary).flexGrow(1),
+        static immutable string[6] navKeys = [
+            "nav:home", "nav:path", "nav:shims", "nav:conflicts", "nav:lookup", "nav:updates",
         ];
-        auto row = HStack(kids)
-            .spacing(8)
-            .paddingXY(10, 6)
-            .height(30)
-            .width(Length.percent(100))
-            .alignItems(AlignItems.Center)
-            .focusable(true)
-            .touchFriendly(true)
-            .onClick(makeNavClickHandler(idx));
-        return hintSurface(row, isSelected ? SurfaceRole.listRowSelected : SurfaceRole.listRow, false, 6);
+        return NavRow(navIcon(idx), label, activePage.value == idx, makeNavClickHandler(idx),
+            idx < navKeys.length ? navKeys[idx] : "nav:unknown");
     }
 
     void actionFixShimPriority() @trusted
