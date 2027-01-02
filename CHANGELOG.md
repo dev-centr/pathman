@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- Pathman GUI uses `app-essentials` `0.3.2`, so launch asks the suite App Updater and Check for updates talks to that service when it is running.
+
 - The Pathman GUI left panel now uses DUI `NavRow` items, matching the other DevCentr apps. Hovering those rows already showed the hand cursor.
 - Accent and destructive buttons use the quieter tinted DUI action style, so dark mode no longer inverts them to a high-contrast block.
 - `pathman-gui` now depends on DUI commit `c749a947e72ecc3369a2a5e29bdaf875ce8b66ad` (`0.8.20`), which keeps chroma tint off shared app borders.
